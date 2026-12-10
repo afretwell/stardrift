@@ -1,0 +1,3093 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>STARDRIFT // 1MB Procedural Space Simulation</title>
+<style>
+  :root {
+    --cyan: #3ef3ff;
+    --amber: #ffaa33;
+    --red: #ff3b5c;
+    --green: #42ff9e;
+    --bg: rgba(7, 14, 24, 0.84);
+    --border: rgba(62, 243, 255, 0.35);
+    --font: 'Consolas', 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #02040a; color: #dff8ff;
+    font-family: var(--font);
+  }
+  canvas#gl { display: block; width: 100%; height: 100%; }
+  canvas#hud2d {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 2;
+  }
+  #ui-top {
+    position: fixed; top: 10px; left: 14px; right: 14px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; z-index: 4; font-size: 12px;
+  }
+  .panel {
+    background: var(--bg); border: 1px solid var(--border);
+    padding: 8px 12px; border-radius: 3px;
+    box-shadow: 0 0 18px rgba(0, 220, 255, 0.12);
+    backdrop-filter: blur(4px);
+  }
+  .panel h3 {
+    margin: 0 0 5px 0; font-size: 11px; letter-spacing: 1.5px;
+    color: var(--cyan); text-transform: uppercase; border-bottom: 1px solid rgba(62,243,255,0.2);
+    padding-bottom: 3px;
+  }
+  .stat-row { display: flex; justify-content: space-between; gap: 14px; line-height: 1.42; }
+  .val { color: #fff; font-weight: bold; }
+  .amber { color: var(--amber); }
+  .green { color: var(--green); }
+  .red { color: var(--red); }
+  .cyan { color: var(--cyan); }
+  #prompt-banner {
+    position: fixed; bottom: 138px; left: 50%; transform: translateX(-50%);
+    background: rgba(6, 16, 28, 0.9); border: 1px solid var(--cyan);
+    padding: 7px 16px; border-radius: 3px; font-size: 12px; letter-spacing: 1px;
+    color: var(--cyan); z-index: 5; pointer-events: none; display: none;
+    text-align: center; box-shadow: 0 0 16px rgba(62,243,255,0.25);
+  }
+  #toast-feed {
+    position: fixed; top: 118px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; gap: 5px; align-items: center;
+    pointer-events: none; z-index: 5;
+  }
+  .toast {
+    background: rgba(8, 16, 28, 0.92); border-left: 3px solid var(--cyan);
+    padding: 5px 14px; font-size: 12px; letter-spacing: 0.8px;
+    animation: fadeIn 0.2s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+  #controls-overlay {
+    position: fixed; bottom: 14px; left: 14px; z-index: 6;
+    max-width: 356px; font-size: 11px; transition: opacity 0.2s;
+  }
+  #controls-overlay .k {
+    display: inline-block; min-width: 60px; color: var(--amber); font-weight: bold;
+  }
+  #controls-overlay.hidden { opacity: 0; pointer-events: none; }
+
+  #launch-bar {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 10; text-align: center; padding: 20px 28px;
+    background: rgba(5, 11, 20, 0.93); border: 1px solid var(--cyan);
+    box-shadow: 0 0 40px rgba(62, 243, 255, 0.22); max-width: 540px;
+  }
+  #launch-bar h1 { margin: 0 0 6px 0; font-size: 22px; letter-spacing: 4px; color: var(--cyan); }
+  #launch-bar p { margin: 6px 0 14px 0; font-size: 12px; color: #b6d6e6; line-height: 1.5; }
+  button.btn {
+    background: rgba(62, 243, 255, 0.14); color: var(--cyan);
+    border: 1px solid var(--cyan); padding: 7px 14px; font-family: var(--font);
+    font-size: 11px; letter-spacing: 1px; cursor: pointer; text-transform: uppercase;
+  }
+  button.btn:hover { background: rgba(62, 243, 255, 0.3); color: #fff; }
+  button.btn.active { background: rgba(62, 243, 255, 0.35); color: #fff; border-color: #fff; }
+  button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  #terminal-modal {
+    position: fixed; inset: 0; background: rgba(2, 6, 12, 0.8);
+    display: none; align-items: center; justify-content: center; z-index: 20;
+  }
+  #terminal-box {
+    width: 780px; max-width: 95vw; max-height: 90vh; overflow-y: auto;
+    background: #07111d; border: 1px solid var(--cyan); padding: 18px 22px;
+    box-shadow: 0 0 40px rgba(0, 220, 255, 0.25); font-size: 12px;
+  }
+  #terminal-box h2 {
+    margin: 0 0 10px 0; color: var(--cyan); letter-spacing: 2px; font-size: 15px;
+    display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid rgba(62,243,255,0.25); padding-bottom: 8px;
+  }
+  .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+  table.mkt { width: 100%; border-collapse: collapse; margin: 8px 0 12px 0; }
+  table.mkt th, table.mkt td {
+    text-align: left; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  table.mkt th { color: var(--amber); font-size: 11px; letter-spacing: 1px; }
+  .term-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud2d"></canvas>
+
+<div id="ui-top">
+  <div class="panel" id="nav-panel">
+    <h3>Telemetry &amp; Nav</h3>
+    <div class="stat-row"><span>LOCATION</span><span class="val cyan" id="st-loc">AETHER ORBIT</span></div>
+    <div class="stat-row"><span>SHIP</span><span class="val" id="st-ship">AEGIS VALIANT</span></div>
+    <div class="stat-row"><span>CREDITS</span><span class="val green" id="st-uec">5,000 UEC</span></div>
+    <div class="stat-row"><span>CARGO</span><span class="val" id="st-cargo">0 / 12 SCU</span></div>
+    <div class="stat-row"><span>MODE / CAM</span><span class="val amber" id="st-mode">COUPLED / 1P</span></div>
+    <div class="stat-row"><span>ORIGIN REBASE</span><span class="val" id="st-origin">0</span></div>
+  </div>
+  <div class="panel" id="mission-panel" style="max-width:305px;">
+    <h3>Contract &amp; Subsystems</h3>
+    <div class="stat-row"><span>CONTRACT</span><span class="val amber" id="st-contract">PATROL / TRADE</span></div>
+    <div class="stat-row"><span>NAV BEACON</span><span class="val cyan" id="st-beacon">ARCADIA OUTPOST</span></div>
+    <div class="stat-row"><span>WEAPON MODE</span><span class="val" id="st-wepmode">COMBAT REPEATERS</span></div>
+    <div class="stat-row"><span>SUBSYSTEMS</span><span class="val green" id="st-subs">P:100 S:100 Q:100</span></div>
+    <div class="stat-row"><span>HULL / SHD</span><span class="val green" id="st-hp">100% / 100%</span></div>
+  </div>
+</div>
+
+<div id="toast-feed"></div>
+<div id="prompt-banner"></div>
+
+<div class="panel" id="controls-overlay">
+  <h3>Flight, Mining &amp; EVA Controls [H: Toggle]</h3>
+  <div><span class="k">MOUSE</span> Pitch / Yaw (Click Lock or Drag)</div>
+  <div><span class="k">W/S A/D</span> Thrust / Strafe &nbsp; <span class="k">Q / E</span> Roll (E: Overclock)</div>
+  <div><span class="k">SPC / X</span> Strafe Up / Down &nbsp; <span class="k">SHIFT</span> Boost</div>
+  <div><span class="k">F4 / ]</span> Chase Camera &nbsp; <span class="k">C / L</span> Coupled / Gear</div>
+  <div><span class="k">N / B</span> Cycle Beacon / Spool &amp; Engage QT</div>
+  <div><span class="k">V / T</span> Mining Mode / Target &amp; Scan</div>
+  <div><span class="k">LMB / RMB</span> Fire (or Repair) / Missile</div>
+  <div><span class="k">1 / 2 / 3</span> Power WEP/THR/SHD &nbsp; <span class="k">4</span> Balance</div>
+  <div><span class="k">F</span> Exit Seat &rarr; Interior (Repair!) &rarr; EVA</div>
+  <div><span class="k">M</span> Trade, Shipyard, Upgrades &amp; Contracts</div>
+</div>
+
+<div id="launch-bar">
+  <h1>STARDRIFT // MK-V</h1>
+  <p>Procedural WebGL2 6DoF Multi-Planet Space Simulation.<br>
+  Explore Vespera, ringed Aurelia &amp; ice moon Cryon; mine asteroids, upgrade your fleet, walk &amp; repair ship internals, and fight in 3D spatial audio.</p>
+  <button class="btn" id="btn-launch">ENGAGE FLIGHT SYSTEMS</button>
+</div>
+
+<div id="terminal-modal">
+  <div id="terminal-box">
+    <h2>
+      <span id="term-title">STATION TERMINAL</span>
+      <button class="btn" id="btn-term-close">CLOSE [M]</button>
+    </h2>
+    <div id="term-meta" style="margin-bottom:10px; color:#b6d6e6;"></div>
+    <div class="tabs">
+      <button class="btn active" id="tab-trade">COMMODITIES</button>
+      <button class="btn" id="tab-fleet">SHIPYARD &amp; UPGRADES</button>
+    </div>
+    <div id="pane-trade">
+      <table class="mkt">
+        <thead><tr><th>COMMODITY</th><th>BUY</th><th>SELL</th><th>HOLD</th><th>TRADE</th></tr></thead>
+        <tbody id="term-tbody"></tbody>
+      </table>
+    </div>
+    <div id="pane-fleet" style="display:none;">
+      <table class="mkt">
+        <thead><tr><th>SHIP / UPGRADE</th><th>SPECS / EFFECT</th><th>COST</th><th>ACTION</th></tr></thead>
+        <tbody id="fleet-tbody"></tbody>
+      </table>
+    </div>
+    <div class="term-actions">
+      <button class="btn" id="btn-repair">REPAIR HULL &amp; MODULES (150 UEC)</button>
+      <button class="btn" id="btn-rearm">REARM MISSILES (120 UEC)</button>
+      <button class="btn" id="btn-bounty">ACCEPT BOUNTY CONTRACT</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+// ============================================================================
+// 1. MATH, QUATERNIONS & FLOATING-ORIGIN HELPERS
+// ============================================================================
+const D2R = Math.PI / 180;
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const smoothstep = (e0, e1, x) => {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+const V3 = {
+  add: (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]],
+  sub: (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]],
+  scale: (a, s) => [a[0]*s, a[1]*s, a[2]*s],
+  dot: (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2],
+  cross: (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]],
+  len: a => Math.hypot(a[0], a[1], a[2]),
+  dist: (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]),
+  norm: a => {
+    const l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0]/l, a[1]/l, a[2]/l];
+  }
+};
+
+const Q = {
+  ident: () => [0, 0, 0, 1],
+  mul: (a, b) => [
+    a[3]*b[0] + a[0]*b[3] + a[1]*b[2] - a[2]*b[1],
+    a[3]*b[1] - a[0]*b[2] + a[1]*b[3] + a[2]*b[0],
+    a[3]*b[2] + a[0]*b[1] - a[1]*b[0] + a[2]*b[3],
+    a[3]*b[3] - a[0]*b[0] - a[1]*b[1] - a[2]*b[2]
+  ],
+  norm: q => {
+    const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+    return [q[0]/l, q[1]/l, q[2]/l, q[3]/l];
+  },
+  slerp: (a, b, t) => {
+    let dot = a[0]*b[0] + a[1]*b[1] + a[2]*b[2] + a[3]*b[3];
+    let bb = dot < 0 ? [-b[0],-b[1],-b[2],-b[3]] : b;
+    dot = Math.abs(dot);
+    if (dot > 0.9995) return Q.norm([lerp(a[0],bb[0],t), lerp(a[1],bb[1],t), lerp(a[2],bb[2],t), lerp(a[3],bb[3],t)]);
+    const th = Math.acos(clamp(dot, -1, 1)), s = Math.sin(th);
+    const w1 = Math.sin((1-t)*th)/s, w2 = Math.sin(t*th)/s;
+    return [a[0]*w1+bb[0]*w2, a[1]*w1+bb[1]*w2, a[2]*w1+bb[2]*w2, a[3]*w1+bb[3]*w2];
+  },
+  axisAngle: (ax, ang) => {
+    const s = Math.sin(ang * 0.5);
+    return [ax[0]*s, ax[1]*s, ax[2]*s, Math.cos(ang * 0.5)];
+  },
+  rotVec: (v, q) => {
+    const qx=q[0], qy=q[1], qz=q[2], qw=q[3];
+    const ix = qw*v[0] + qy*v[2] - qz*v[1];
+    const iy = qw*v[1] + qz*v[0] - qx*v[2];
+    const iz = qw*v[2] + qx*v[1] - qy*v[0];
+    const iw = -qx*v[0] - qy*v[1] - qz*v[2];
+    return [
+      ix*qw + iw*-qx + iy*-qz - iz*-qy,
+      iy*qw + iw*-qy + iz*-qx - ix*-qz,
+      iz*qw + iw*-qz + ix*-qy - iy*-qx
+    ];
+  },
+  conj: q => [-q[0], -q[1], -q[2], q[3]],
+  toMat4: (q, tx=0, ty=0, tz=0, sx=1, sy=1, sz=1) => {
+    const x=q[0], y=q[1], z=q[2], w=q[3];
+    const x2=x+x, y2=y+y, z2=z+z;
+    const xx=x*x2, xy=x*y2, xz=x*z2, yy=y*y2, yz=y*z2, zz=z*z2;
+    const wx=w*x2, wy=w*y2, wz=w*z2;
+    return new Float32Array([
+      (1-(yy+zz))*sx, (xy+wz)*sx,     (xz-wy)*sx,     0,
+      (xy-wz)*sy,     (1-(xx+zz))*sy, (yz+wx)*sy,     0,
+      (xz+wy)*sz,     (yz-wx)*sz,     (1-(xx+yy))*sz, 0,
+      tx,             ty,             tz,             1
+    ]);
+  }
+};
+
+const M4 = {
+  persp: (fovRad, aspect, near, far) => {
+    const f = 1.0 / Math.tan(fovRad * 0.5);
+    const nf = 1.0 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0
+    ]);
+  },
+  mul: (a, b) => {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      const b0=b[c*4], b1=b[c*4+1], b2=b[c*4+2], b3=b[c*4+3];
+      o[c*4]   = a[0]*b0 + a[4]*b1 + a[8]*b2  + a[12]*b3;
+      o[c*4+1] = a[1]*b0 + a[5]*b1 + a[9]*b2  + a[13]*b3;
+      o[c*4+2] = a[2]*b0 + a[6]*b1 + a[10]*b2 + a[14]*b3;
+      o[c*4+3] = a[3]*b0 + a[7]*b1 + a[11]*b2 + a[15]*b3;
+    }
+    return o;
+  }
+};
+
+function hash3(x, y, z) {
+  let n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+function noise3(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const fx = x - ix, fy = y - iy, fz = z - iz;
+  const ux = fx*fx*(3-2*fx), uy = fy*fy*(3-2*fy), uz = fz*fz*(3-2*fz);
+  const n000 = hash3(ix, iy, iz),     n100 = hash3(ix+1, iy, iz);
+  const n010 = hash3(ix, iy+1, iz),   n110 = hash3(ix+1, iy+1, iz);
+  const n001 = hash3(ix, iy, iz+1),   n101 = hash3(ix+1, iy, iz+1);
+  const n011 = hash3(ix, iy+1, iz+1), n111 = hash3(ix+1, iy+1, iz+1);
+  return lerp(
+    lerp(lerp(n000, n100, ux), lerp(n010, n110, ux), uy),
+    lerp(lerp(n001, n101, ux), lerp(n011, n111, ux), uy),
+    uz
+  );
+}
+function fbm3(x, y, z, oct=4) {
+  let v = 0, a = 0.5, f = 1;
+  for (let i = 0; i < oct; i++) {
+    v += a * (noise3(x*f, y*f, z*f) * 2 - 1);
+    f *= 2.07; a *= 0.5;
+  }
+  return v;
+}
+
+// ============================================================================
+// 2. WEBGL2 CONTEXT & PROCEDURAL PBR TEXTURE SYNTHESIZER
+// ============================================================================
+const glCanvas = document.getElementById('gl');
+const hudCanvas = document.getElementById('hud2d');
+const hudCtx = hudCanvas.getContext('2d');
+const gl = glCanvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
+if (!gl) { alert('WebGL2 required'); throw new Error('No WebGL2'); }
+const hasFloatFBO = !!gl.getExtension('EXT_color_buffer_float');
+
+function makeTexFromCanvas(cv, repeat=true) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  return t;
+}
+
+function genProceduralTextures() {
+  const S = 256;
+  const hCv = document.createElement('canvas'); hCv.width = hCv.height = S;
+  const aCv = document.createElement('canvas'); aCv.width = aCv.height = S;
+  const nCv = document.createElement('canvas'); nCv.width = nCv.height = S;
+  const rCv = document.createElement('canvas'); rCv.width = rCv.height = S;
+  const hCtx = hCv.getContext('2d'), aCtx = aCv.getContext('2d');
+  const nCtx = nCv.getContext('2d'), rCtx = rCv.getContext('2d');
+
+  hCtx.fillStyle = '#808080'; hCtx.fillRect(0, 0, S, S);
+  aCtx.fillStyle = '#5e6b78'; aCtx.fillRect(0, 0, S, S);
+  rCtx.fillStyle = '#554400'; rCtx.fillRect(0, 0, S, S);
+
+  for (let i = 0; i < 650; i++) {
+    const x = (hash3(i, 1, 2) * S)|0, y = (hash3(i, 3, 4) * S)|0;
+    const w = 10 + ((hash3(i, 5, 6) * 42)|0);
+    const v = 90 + ((hash3(i, 7, 8) * 35)|0);
+    aCtx.fillStyle = `rgba(${v},${v+8},${v+16},0.15)`;
+    aCtx.fillRect(x, y, w, 2);
+  }
+  const plates = [
+    [4,4,120,120], [128,4,124,60], [128,68,124,56],
+    [4,128,60,124], [68,128,120,124], [192,128,60,124]
+  ];
+  plates.forEach(([x, y, w, h], idx) => {
+    const shade = 115 + (idx % 3) * 16;
+    hCtx.fillStyle = `rgb(${shade+30},${shade+30},${shade+30})`;
+    hCtx.fillRect(x+2, y+2, w-4, h-4);
+    hCtx.strokeStyle = '#202020'; hCtx.lineWidth = 3; hCtx.strokeRect(x, y, w, h);
+
+    aCtx.fillStyle = idx === 2 ? '#3e4a59' : `rgb(${shade-15},${shade-5},${shade+8})`;
+    aCtx.fillRect(x+2, y+2, w-4, h-4);
+    aCtx.strokeStyle = '#1b222c'; aCtx.lineWidth = 2; aCtx.strokeRect(x, y, w, h);
+
+    rCtx.fillStyle = `rgb(${85 + (idx%2)*35}, 215, 0)`;
+    rCtx.fillRect(x+2, y+2, w-4, h-4);
+
+    aCtx.fillStyle = '#9aa8b8'; hCtx.fillStyle = '#e5e5e5';
+    [[x+6,y+6],[x+w-8,y+6],[x+6,y+h-8],[x+w-8,y+h-8]].forEach(([rx,ry]) => {
+      aCtx.fillRect(rx, ry, 2, 2); hCtx.fillRect(rx, ry, 2, 2);
+    });
+  });
+
+  for (let i = 0; i < 8; i++) {
+    aCtx.fillStyle = i % 2 === 0 ? '#d88a1f' : '#18202a';
+    aCtx.fillRect(130 + i * 15, 72, 15, 8);
+  }
+  rCtx.fillStyle = 'rgb(40,220,255)';
+  rCtx.fillRect(12, 62, 102, 4); rCtx.fillRect(74, 190, 108, 3);
+  aCtx.fillStyle = '#7cf6ff';
+  aCtx.fillRect(12, 62, 102, 4); aCtx.fillRect(74, 190, 108, 3);
+
+  const hData = hCtx.getImageData(0, 0, S, S).data;
+  const nImg = nCtx.createImageData(S, S);
+  const nd = nImg.data;
+  const sampleH = (x, y) => hData[(((y+S)%S)*S + ((x+S)%S))*4] / 255.0;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const dx = (sampleH(x+1,y) - sampleH(x-1,y)) * 3.0;
+      const dy = (sampleH(x,y+1) - sampleH(x,y-1)) * 3.0;
+      const nx = -dx, ny = -dy, nz = 1.0, il = 1.0 / Math.hypot(nx, ny, nz);
+      const o = (y*S + x) * 4;
+      nd[o]=((nx*il)*0.5+0.5)*255; nd[o+1]=((ny*il)*0.5+0.5)*255; nd[o+2]=((nz*il)*0.5+0.5)*255; nd[o+3]=255;
+    }
+  }
+  nCtx.putImageData(nImg, 0, 0);
+
+  const pCv = document.createElement('canvas'); pCv.width = pCv.height = 256;
+  const pCtx = pCv.getContext('2d');
+  const pImg = pCtx.createImageData(256, 256);
+  for (let y = 0; y < 256; y++) {
+    for (let x = 0; x < 256; x++) {
+      const n = fbm3(x*0.04, y*0.04, 1.7, 3);
+      const o = (y*256 + x)*4;
+      pImg.data[o]   = clamp(140 + n*50, 50, 230);
+      pImg.data[o+1] = clamp(135 + n*48, 48, 225);
+      pImg.data[o+2] = clamp(132 + n*45, 45, 225);
+      pImg.data[o+3] = 255;
+    }
+  }
+  pCtx.putImageData(pImg, 0, 0);
+
+  const mfdCv = document.createElement('canvas');
+  mfdCv.width = 512; mfdCv.height = 256;
+  const mfdTex = makeTexFromCanvas(mfdCv, false);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+
+  return {
+    hullAlbedo: makeTexFromCanvas(aCv),
+    hullNormal: makeTexFromCanvas(nCv),
+    hullRough: makeTexFromCanvas(rCv),
+    planetTex: makeTexFromCanvas(pCv),
+    mfdCv, mfdCtx: mfdCv.getContext('2d'), mfdTex
+  };
+}
+const TEX = genProceduralTextures();
+
+// ============================================================================
+// 3. PROCEDURAL 3D MESH & MULTI-PLANET SDF BUILDERS
+// ============================================================================
+class MeshBuilder {
+  constructor() {
+    this.pos = []; this.norm = []; this.uv = []; this.col = []; this.idx = [];
+  }
+  addTri(a, b, c, uvA=[0,0], uvB=[1,0], uvC=[0,1], col=[1,1,1,1], flip=false) {
+    if (flip) { [b, c] = [c, b]; [uvB, uvC] = [uvC, uvB]; }
+    const ab = V3.sub(b, a), ac = V3.sub(c, a);
+    const n = V3.norm(V3.cross(ab, ac));
+    const base = this.pos.length / 3;
+    [a, b, c].forEach((p, i) => {
+      this.pos.push(p[0], p[1], p[2]);
+      this.norm.push(n[0], n[1], n[2]);
+      const u = i===0?uvA:(i===1?uvB:uvC);
+      this.uv.push(u[0], u[1]);
+      this.col.push(col[0], col[1], col[2], col[3]);
+    });
+    this.idx.push(base, base+1, base+2);
+  }
+  addQuad(a, b, c, d, col=[1,1,1,1], uvScale=[1,1]) {
+    const us = uvScale[0], vs = uvScale[1];
+    this.addTri(a, b, c, [0,0], [us,0], [us,vs], col);
+    this.addTri(a, c, d, [0,0], [us,vs], [0,vs], col);
+  }
+  addBox(cx, cy, cz, sx, sy, sz, col=[1,1,1,1], uvScale=1) {
+    const hx=sx*0.5, hy=sy*0.5, hz=sz*0.5;
+    const p = [
+      [cx-hx, cy-hy, cz+hz], [cx+hx, cy-hy, cz+hz], [cx+hx, cy+hy, cz+hz], [cx-hx, cy+hy, cz+hz],
+      [cx+hx, cy-hy, cz-hz], [cx-hx, cy-hy, cz-hz], [cx-hx, cy+hy, cz-hz], [cx+hx, cy+hy, cz-hz]
+    ];
+    [[0,1,2,3],[4,5,6,7],[5,0,3,6],[1,4,7,2],[3,2,7,6],[5,4,1,0]].forEach(f =>
+      this.addQuad(p[f[0]], p[f[1]], p[f[2]], p[f[3]], col, [uvScale, uvScale])
+    );
+  }
+  addWedge(cx, cy, cz, wF, wB, hF, hB, len, col=[1,1,1,1]) {
+    const hz = len*0.5;
+    const p = [
+      [cx-wF*0.5, cy-hF*0.5, cz-hz], [cx+wF*0.5, cy-hF*0.5, cz-hz],
+      [cx+wF*0.5, cy+hF*0.5, cz-hz], [cx-wF*0.5, cy+hF*0.5, cz-hz],
+      [cx-wB*0.5, cy-hB*0.5, cz+hz], [cx+wB*0.5, cy-hB*0.5, cz+hz],
+      [cx+wB*0.5, cy+hB*0.5, cz+hz], [cx-wB*0.5, cy+hB*0.5, cz+hz]
+    ];
+    [[4,5,6,7],[1,0,3,2],[0,4,7,3],[5,1,2,6],[3,7,6,2],[0,1,5,4]].forEach(f =>
+      this.addQuad(p[f[0]], p[f[1]], p[f[2]], p[f[3]], col, [1,1])
+    );
+  }
+  addCyl(cx, cy, cz, r1, r2, len, segs=12, axis='z', col=[1,1,1,1], cap=true) {
+    const h = len*0.5;
+    const pt = (r, a, l) => {
+      const c = Math.cos(a)*r, s = Math.sin(a)*r;
+      if (axis==='y') return [cx+c, cy+l, cz+s];
+      if (axis==='x') return [cx+l, cy+c, cz+s];
+      return [cx+c, cy+s, cz+l];
+    };
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i/segs)*Math.PI*2, a1 = ((i+1)/segs)*Math.PI*2;
+      const p0=pt(r1,a0,-h), p1=pt(r1,a1,-h), p2=pt(r2,a1,h), p3=pt(r2,a0,h);
+      this.addQuad(p0, p1, p2, p3, col, [1,1]);
+      if (cap) {
+        if (r1 > 0.01) this.addTri(pt(0,0,-h), p1, p0, [0.5,0.5],[0,0],[1,0], col);
+        if (r2 > 0.01) this.addTri(pt(0,0,h), p3, p2, [0.5,0.5],[0,0],[1,0], col);
+      }
+    }
+  }
+  build() {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const bufs = [];
+    const bindBuf = (arr, loc, size) => {
+      const b = gl.createBuffer(); bufs.push(b);
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    };
+    bindBuf(this.pos, 0, 3); bindBuf(this.norm, 1, 3);
+    bindBuf(this.uv, 2, 2);  bindBuf(this.col, 3, 4);
+    const ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    const use32 = this.pos.length / 3 > 65535;
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, use32 ? new Uint32Array(this.idx) : new Uint16Array(this.idx), gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, bufs, ib, count: this.idx.length, type: use32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+  }
+}
+
+// Multi-Planet Definitions, Arbitrary Spherical POIs & Quadtree Terrain LOD
+const PLANET_POIS = [
+  { id:'ARCADIA', name:'ARCADIA OUTPOST',    planetIdx:0, dir:[0, 1, 0],                        padR:140, kind:'outpost', meshKey:'outpostVespera', dropDist:5200 },
+  { id:'SOLARIS', name:'SOLARIS CANYON RIG', planetIdx:0, dir:V3.norm([0.22, 0.955, 0.19]),     padR:115, kind:'rig',     meshKey:'outpostVespera', dropDist:3400 },
+  { id:'WRECK',   name:'KESTREL CRASH SITE', planetIdx:0, dir:V3.norm([-0.15, 0.978, 0.14]),    padR:75,  kind:'wreck',   meshKey:'pirateShip',     dropDist:2600 },
+  { id:'CRYON',   name:'CRYON ICE RELAY',    planetIdx:2, dir:[0, 1, 0],                        padR:125, kind:'outpost', meshKey:'outpostCryon',   dropDist:3800 },
+  { id:'FROST',   name:'FROSTLINE EXCAVATOR',planetIdx:2, dir:V3.norm([0.28, 0.93, -0.22]),     padR:100, kind:'rig',     meshKey:'outpostCryon',   dropDist:2800 }
+];
+
+const PLANETS = [
+  {
+    id: 'vespera', name: 'VESPERA', center: [0, -55000, 0],
+    radius: 35000, atmoRadius: 47000, gravity: 9.2, seed: 1.0, maxDepth: 9,
+    palette: [[0.54,0.36,0.28], [0.88,0.66,0.48]],
+    atmoCol: [0.26, 0.56, 0.88], weatherAlt: 3500
+  },
+  {
+    id: 'aurelia', name: 'AURELIA', center: [240000, 48000, -340000],
+    radius: 75000, atmoRadius: 96000, gravity: 14.5, seed: 4.7, gasGiant: true, maxDepth: 3,
+    rings: { inner: 108000, outer: 180000 },
+    palette: [[0.68,0.46,0.26], [0.95,0.78,0.52]],
+    atmoCol: [0.88, 0.58, 0.28], weatherAlt: 0
+  },
+  {
+    id: 'cryon', name: 'CRYON', center: [410000, 56000, -195000],
+    radius: 18000, atmoRadius: 23000, gravity: 4.4, seed: 9.3, maxDepth: 8,
+    palette: [[0.42,0.60,0.78], [0.90,0.96,1.0]],
+    atmoCol: [0.35, 0.72, 0.96], weatherAlt: 0
+  }
+];
+
+function alignUpQuat(upDir) {
+  const u = V3.norm(upDir), dot = clamp(u[1], -1, 1);
+  if (dot > 0.9999) return Q.ident();
+  if (dot < -0.9999) return Q.axisAngle([1,0,0], Math.PI);
+  return Q.axisAngle(V3.norm(V3.cross([0,1,0], u)), Math.acos(dot));
+}
+
+function getPlanetHeight(planet, nx, ny, nz) {
+  if (planet.gasGiant) return 0;
+  let flatten = 1.0;
+  const pIdx = planet.id === 'vespera' ? 0 : 2;
+  for (let i = 0; i < PLANET_POIS.length; i++) {
+    const poi = PLANET_POIS[i];
+    if (poi.planetIdx !== pIdx) continue;
+    const d = Math.hypot(nx - poi.dir[0], ny - poi.dir[1], nz - poi.dir[2]) * planet.radius;
+    if (d < poi.padR * 2.5) flatten *= smoothstep(poi.padR, poi.padR * 2.5, d);
+  }
+  const s = planet.seed;
+  const f1 = fbm3(nx * 5.2 + s, ny * 5.2 - s, nz * 5.2, 4);
+  const f2 = fbm3(nx * 24.0 + s, ny * 24.0, nz * 24.0 - s, 3); // Fine kilometer/meter detail!
+  const ridge = 1.0 - Math.abs(fbm3(nx * 14.0 + s*2.1, ny * 14.0, nz * 14.0, 2));
+  const amp = planet.radius * 0.013;
+  const h = f1 * amp + ridge * ridge * (amp * 0.55) + f2 * (amp * 0.14) - amp * 0.12;
+  return h * flatten;
+}
+
+// Spherical Cube-Face Quadtree LOD Terrain (Skirted 19x19 Patch Pool + LRU Cache)
+const CUBE_FACES = [
+  [[ 1, 0, 0], [ 0, 0,-1], [0, 1, 0]],
+  [[-1, 0, 0], [ 0, 0, 1], [0, 1, 0]],
+  [[ 0, 1, 0], [ 0, 0, 1], [1, 0, 0]],
+  [[ 0,-1, 0], [ 1, 0, 0], [0, 0, 1]],
+  [[ 0, 0, 1], [ 1, 0, 0], [0, 1, 0]],
+  [[ 0, 0,-1], [-1, 0, 0], [0, 1, 0]]
+];
+const PATCH_G = 16, PATCH_V = PATCH_G + 3; // 16x16 quads + 1-ring seam skirts = 19x19 verts
+const PATCH_IBO = (() => {
+  const idx = [];
+  for (let y = 0; y < PATCH_V - 1; y++) {
+    for (let x = 0; x < PATCH_V - 1; x++) {
+      const a = y * PATCH_V + x, b = a + 1, c = a + PATCH_V + 1, d = a + PATCH_V;
+      idx.push(a, b, c, a, c, d);
+    }
+  }
+  const ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+  return { ib, count: idx.length };
+})();
+
+const PATCH_CACHE = new Map();
+const LOD_STATS = { maxDepth: 0, patches: 0, cells: 0, instProps: 0 };
+
+function buildTerrainPatch(planet, faceIdx, level, px, py) {
+  const [dir, uAx, vAx] = CUBE_FACES[faceIdx];
+  const span = 2.0 / (1 << level);
+  const u0 = -1.0 + px * span, v0 = -1.0 + py * span;
+  const cu = u0 + span * 0.5, cv = v0 + span * 0.5;
+  const cNorm = V3.norm([dir[0]+uAx[0]*cu+vAx[0]*cv, dir[1]+uAx[1]*cu+vAx[1]*cv, dir[2]+uAx[2]*cu+vAx[2]*cv]);
+  const cR = planet.radius + getPlanetHeight(planet, cNorm[0], cNorm[1], cNorm[2]);
+  const anchor = V3.scale(cNorm, cR);
+
+  const count = PATCH_V * PATCH_V;
+  const pos = new Float32Array(count * 3), norm = new Float32Array(count * 3);
+  const uv  = new Float32Array(count * 2), col  = new Float32Array(count * 4);
+  const eps = span * 0.025, skirt = planet.radius * span * 0.05;
+  const c0 = planet.palette[0], c1 = planet.palette[1];
+
+  const evalPt = (su, tv) => {
+    const n = V3.norm([dir[0]+uAx[0]*su+vAx[0]*tv, dir[1]+uAx[1]*su+vAx[1]*tv, dir[2]+uAx[2]*su+vAx[2]*tv]);
+    const h = getPlanetHeight(planet, n[0], n[1], n[2]);
+    return { n, h, p: V3.scale(n, planet.radius + h) };
+  };
+
+  let vi = 0;
+  for (let iy = 0; iy < PATCH_V; iy++) {
+    const isSkY = iy === 0 || iy === PATCH_V - 1;
+    const tv = v0 + (clamp(iy - 1, 0, PATCH_G) / PATCH_G) * span;
+    for (let ix = 0; ix < PATCH_V; ix++) {
+      const isSkX = ix === 0 || ix === PATCH_V - 1;
+      const su = u0 + (clamp(ix - 1, 0, PATCH_G) / PATCH_G) * span;
+      const pt = evalPt(su, tv);
+      const drop = (isSkX || isSkY) ? skirt : 0;
+      const wp = V3.scale(pt.n, planet.radius + pt.h - drop);
+
+      pos[vi*3] = wp[0] - anchor[0]; pos[vi*3+1] = wp[1] - anchor[1]; pos[vi*3+2] = wp[2] - anchor[2];
+      // Finite-difference terrain normal for seamless borders
+      const pu = evalPt(su + eps, tv).p, pv = evalPt(su, tv + eps).p;
+      const nrm = V3.norm(V3.cross(V3.sub(pu, pt.p), V3.sub(pv, pt.p)));
+      norm[vi*3] = nrm[0]; norm[vi*3+1] = nrm[1]; norm[vi*3+2] = nrm[2];
+
+      uv[vi*2] = (su + 1.0) * 48.0; uv[vi*2+1] = (tv + 1.0) * 48.0;
+      let t = planet.gasGiant
+        ? 0.5 + 0.48 * Math.sin(pt.n[1]*18 + fbm3(pt.n[0]*3, pt.n[1]*6, pt.n[2]*3, 2)*2.2)
+        : clamp(0.45 + (pt.h / (planet.radius * 0.014)), 0, 1);
+      col[vi*4] = lerp(c0[0],c1[0],t); col[vi*4+1] = lerp(c0[1],c1[1],t);
+      col[vi*4+2] = lerp(c0[2],c1[2],t); col[vi*4+3] = 1.0;
+      vi++;
+    }
+  }
+
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const bufs = [];
+  const bind = (arr, loc, sz) => {
+    const b = gl.createBuffer(); bufs.push(b);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, 0, 0);
+  };
+  bind(pos, 0, 3); bind(norm, 1, 3); bind(uv, 2, 2); bind(col, 3, 4);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, PATCH_IBO.ib);
+  gl.bindVertexArray(null);
+  return { vao, bufs, anchor, cNorm, count: PATCH_IBO.count, type: gl.UNSIGNED_SHORT, lastUsed: 0 };
+}
+
+function getOrQueuePatch(key, planet, face, level, px, py, budget) {
+  let p = PATCH_CACHE.get(key);
+  if (p) { p.lastUsed = STATE.frameId; return p; }
+  if (budget.rem <= 0) return null;
+  budget.rem--;
+  p = buildTerrainPatch(planet, face, level, px, py);
+  p.lastUsed = STATE.frameId;
+  PATCH_CACHE.set(key, p);
+  if (PATCH_CACHE.size > 180) {
+    let oldK = null, oldT = 1e12;
+    for (const [k, v] of PATCH_CACHE) { if (v.lastUsed < oldT) { oldT = v.lastUsed; oldK = k; } }
+    if (oldK) {
+      const dead = PATCH_CACHE.get(oldK);
+      gl.deleteVertexArray(dead.vao); dead.bufs.forEach(b => gl.deleteBuffer(b));
+      PATCH_CACHE.delete(oldK);
+    }
+  }
+  return p;
+}
+
+function collectPlanetPatches(planet, camPos, outList, budget) {
+  const camRel = V3.sub(camPos, planet.center), camDist = V3.len(camRel);
+  const camDir = V3.scale(camRel, 1 / (camDist || 1));
+  const horizonBase = camDist > planet.radius * 1.05 ? clamp(planet.radius / camDist, 0, 1) : -1.0;
+
+  const visit = (face, level, px, py) => {
+    const [dir, uAx, vAx] = CUBE_FACES[face];
+    const span = 2.0 / (1 << level), cu = -1 + (px+0.5)*span, cv = -1 + (py+0.5)*span;
+    const cNorm = V3.norm([dir[0]+uAx[0]*cu+vAx[0]*cv, dir[1]+uAx[1]*cu+vAx[1]*cv, dir[2]+uAx[2]*cu+vAx[2]*cv]);
+    if (level >= 1 && V3.dot(cNorm, camDir) < horizonBase - span * 0.9) return true;
+
+    const key = `${planet.id}:${face}:${level}:${px}:${py}`;
+    const patch = getOrQueuePatch(key, planet, face, level, px, py, budget);
+    if (!patch) return false;
+
+    const pWorld = V3.add(planet.center, patch.anchor);
+    const arcSize = planet.radius * span * 1.45;
+    if (level < planet.maxDepth && V3.dist(camPos, pWorld) < arcSize * 2.2) {
+      // Check readiness of all 4 children before replacing parent (zero LOD holes!)
+      const cKeys = [[0,0],[1,0],[0,1],[1,1]].map(([dx,dy]) => `${planet.id}:${face}:${level+1}:${px*2+dx}:${py*2+dy}`);
+      const ready = cKeys.every((ck, idx) => getOrQueuePatch(ck, planet, face, level+1, px*2+(idx&1), py*2+(idx>>1), budget));
+      if (ready) {
+        for (let i = 0; i < 4; i++) visit(face, level+1, px*2+(i&1), py*2+(i>>1));
+        return true;
+      }
+    }
+    if (level > LOD_STATS.maxDepth) LOD_STATS.maxDepth = level;
+    outList.push({ planet, patch });
+    return true;
+  };
+  for (let f = 0; f < 6; f++) visit(f, 0, 0, 0);
+}
+
+function buildRingMesh(innerR, outerR, segs=72) {
+  const mb = new MeshBuilder();
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i/segs)*Math.PI*2, a1 = ((i+1)/segs)*Math.PI*2;
+    const c0=Math.cos(a0), s0=Math.sin(a0), c1=Math.cos(a1), s1=Math.sin(a1);
+    const p0=[c0*innerR,0,s0*innerR], p1=[c0*outerR,0,s0*outerR];
+    const p2=[c1*outerR,0,s1*outerR], p3=[c1*innerR,0,s1*innerR];
+    mb.addTri(p0, p1, p2, [0,0],[1,0],[1,1]);
+    mb.addTri(p0, p2, p3, [0,0],[1,1],[0,1]);
+    // Double-sided underside
+    mb.addTri(p0, p2, p1, [0,0],[1,1],[1,0]);
+    mb.addTri(p0, p3, p2, [0,0],[0,1],[1,1]);
+  }
+  return mb.build();
+}
+
+function buildSphereMesh(segs=24, rings=16, col=[1,1,1,1], inward=false) {
+  const mb = new MeshBuilder();
+  for (let y = 0; y < rings; y++) {
+    const t0 = (y/rings)*Math.PI, t1 = ((y+1)/rings)*Math.PI;
+    for (let x = 0; x < segs; x++) {
+      const p0 = (x/segs)*Math.PI*2, p1 = ((x+1)/segs)*Math.PI*2;
+      const pt = (t, p) => [Math.sin(t)*Math.cos(p), Math.cos(t), Math.sin(t)*Math.sin(p)];
+      const a=pt(t0,p0), b=pt(t1,p0), c=pt(t1,p1), d=pt(t0,p1);
+      if (inward) {
+        mb.addTri(a, c, b, [0,0],[1,1],[0,1], col);
+        mb.addTri(a, d, c, [0,0],[1,0],[1,1], col);
+      } else {
+        mb.addTri(a, b, c, [0,0],[0,1],[1,1], col);
+        mb.addTri(a, c, d, [0,0],[1,1],[1,0], col);
+      }
+    }
+  }
+  return mb.build();
+}
+
+// Tapered Volumetric Plume Mesh (z from 0 nozzle to +1 tip)
+function buildPlumeMesh(segs=12) {
+  const mb = new MeshBuilder();
+  for (let i = 0; i < segs; i++) {
+    const a0=(i/segs)*Math.PI*2, a1=((i+1)/segs)*Math.PI*2;
+    const p0=[Math.cos(a0), Math.sin(a0), 0], p1=[Math.cos(a1), Math.sin(a1), 0];
+    const p2=[Math.cos(a1)*0.18, Math.sin(a1)*0.18, 1], p3=[Math.cos(a0)*0.18, Math.sin(a0)*0.18, 1];
+    mb.addTri(p0, p1, p2); mb.addTri(p0, p2, p3);
+    mb.addTri(p0, p2, p1); mb.addTri(p0, p3, p2);
+  }
+  return mb.build();
+}
+
+function buildAsteroidMesh(seed=1) {
+  const mb = new MeshBuilder();
+  const segs=14, rings=10;
+  const disp = p => {
+    const n = fbm3(p[0]*1.8 + seed*7.1, p[1]*1.8 + seed*3.3, p[2]*1.8, 3);
+    const crater = Math.abs(noise3(p[0]*3.4+seed, p[1]*3.4, p[2]*3.4) - 0.5);
+    return V3.scale(p, 1.0 + n * 0.32 - (crater < 0.08 ? 0.14 : 0));
+  };
+  for (let y = 0; y < rings; y++) {
+    const t0 = (y/rings)*Math.PI, t1 = ((y+1)/rings)*Math.PI;
+    for (let x = 0; x < segs; x++) {
+      const p0 = (x/segs)*Math.PI*2, p1 = ((x+1)/segs)*Math.PI*2;
+      const pt = (t, p) => disp([Math.sin(t)*Math.cos(p), Math.cos(t), Math.sin(t)*Math.sin(p)]);
+      const a=pt(t0,p0), b=pt(t1,p0), c=pt(t1,p1), d=pt(t0,p1);
+      mb.addTri(a, b, c, [0,0],[1,0],[0.5,1], [0.54,0.52,0.50,1]);
+      mb.addTri(a, c, d, [0,0],[0.5,1],[1,1], [0.54,0.52,0.50,1]);
+    }
+  }
+  return mb.build();
+}
+
+// Ship Class Exterior Builders
+function buildValiantMesh() {
+  const mb = new MeshBuilder();
+  const hull=[0.78,0.84,0.92,1], dark=[0.22,0.27,0.34,1], acc=[0.95,0.56,0.14,1], glass=[0.15,0.55,0.78,1], glow=[0.25,0.88,1,1];
+  mb.addWedge(0,0,-4.2, 1.1,2.8, 0.85,1.9, 5.4, hull);
+  mb.addBox(0,0,1.3, 3.2,2.2,5.6, hull, 2);
+  mb.addWedge(0,1.25,-1.5, 0.8,1.5, 0.45,0.75, 3.2, glass);
+  mb.addWedge(-3.8,-0.15,1.1, 1.8,3.6, 0.22,0.36, 4.4, dark);
+  mb.addWedge( 3.8,-0.15,1.1, 1.8,3.6, 0.22,0.36, 4.4, dark);
+  mb.addBox(-5.6,-0.15,0.9, 0.55,0.55,3.4, acc);
+  mb.addBox( 5.6,-0.15,0.9, 0.55,0.55,3.4, acc);
+  mb.addCyl(-1.95,0.2,2.8, 0.72,0.62, 4.6, 12,'z', dark);
+  mb.addCyl( 1.95,0.2,2.8, 0.72,0.62, 4.6, 12,'z', dark);
+  mb.addCyl(-1.95,0.2,5.15, 0.48,0.48, 0.2, 10,'z', glow);
+  mb.addCyl( 1.95,0.2,5.15, 0.48,0.48, 0.2, 10,'z', glow);
+  mb.addBox(-1.95,1.35,3.4, 0.16,1.5,2.2, acc);
+  mb.addBox( 1.95,1.35,3.4, 0.16,1.5,2.2, acc);
+  return mb.build();
+}
+function buildArrowheadMesh() {
+  const mb = new MeshBuilder();
+  const hull=[0.24,0.72,0.88,1], dark=[0.16,0.2,0.26,1], glow=[0.25,0.95,1,1];
+  mb.addWedge(0,0,-3.8, 0.5,1.9, 0.5,1.2, 6.2, hull);
+  mb.addWedge(-2.9,0,1.0, 0.4,3.4, 0.14,0.24, 4.8, dark);
+  mb.addWedge( 2.9,0,1.0, 0.4,3.4, 0.14,0.24, 4.8, dark);
+  mb.addCyl(0,0,2.8, 0.75,0.55, 2.2, 12,'z', dark);
+  mb.addCyl(0,0,4.0, 0.55,0.55, 0.2, 10,'z', glow);
+  return mb.build();
+}
+function buildBulwarkMesh() {
+  const mb = new MeshBuilder();
+  const hull=[0.74,0.68,0.56,1], dark=[0.26,0.29,0.34,1], acc=[0.95,0.55,0.12,1], glow=[0.25,0.92,1,1];
+  mb.addBox(0,0,0, 4.8,3.2,11.5, hull, 3);
+  mb.addWedge(0,0.4,-7.0, 2.2,4.4, 1.4,2.8, 3.2, acc);
+  mb.addBox(-3.6,0,2.2, 2.2,2.2,6.4, dark, 2);
+  mb.addBox( 3.6,0,2.2, 2.2,2.2,6.4, dark, 2);
+  mb.addCyl(-3.6,0,5.5, 0.85,0.85, 0.25, 10,'z', glow);
+  mb.addCyl( 3.6,0,5.5, 0.85,0.85, 0.25, 10,'z', glow);
+  return mb.build();
+}
+function buildPirateShipMesh() {
+  const mb = new MeshBuilder();
+  const body=[0.68,0.18,0.22,1], dark=[0.22,0.2,0.24,1], glow=[1.0,0.35,0.18,1];
+  mb.addWedge(0,0,-2.8, 0.7,2.2, 0.6,1.4, 5.0, body);
+  mb.addBox(0,0,1.5, 2.2,1.4,3.6, dark);
+  mb.addWedge(-3.2,0,0.4, 0.9,3.4, 0.18,0.3, 4.2, body);
+  mb.addWedge( 3.2,0,0.4, 0.9,3.4, 0.18,0.3, 4.2, body);
+  mb.addCyl(0,0,3.5, 0.65,0.5, 1.2, 10,'z', glow);
+  return mb.build();
+}
+
+function buildStationMesh() {
+  const mb = new MeshBuilder();
+  const hull=[0.76,0.82,0.88,1], dark=[0.25,0.30,0.36,1], cyan=[0.25,0.95,1,1], amber=[1,0.65,0.18,1];
+  mb.addCyl(0,0,0, 26,22, 220, 16,'y', hull);
+  mb.addCyl(0,150,0, 8,2, 90, 10,'y', dark);
+  mb.addBox(0,200,0, 4,4,4, cyan);
+  const R = 135;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2, x = Math.cos(a) * R, z = Math.sin(a) * R;
+    mb.addBox(x,0,z, 36,20,36, i % 2 === 0 ? hull : dark, 2);
+    if (i % 4 === 0) {
+      mb.addBox(x*0.5,0,z*0.5, Math.abs(x)>10?115:14, 10, Math.abs(z)>10?115:14, dark, 2);
+      mb.addBox(x*1.38,-8,z*1.38, 42,8,42, amber);
+      mb.addBox(x*1.48,-3,z*1.48, 8,4,8, cyan);
+    }
+  }
+  return mb.build();
+}
+
+function buildOutpostMesh(isIce=false) {
+  const mb = new MeshBuilder();
+  const padCol = isIce ? [0.42,0.52,0.62,1] : [0.36,0.40,0.46,1];
+  const trim = isIce ? [0.25,0.85,1.0,1] : [0.95,0.62,0.14,1];
+  const dome = [0.82,0.88,0.94,1];
+  mb.addBox(0,0.6,0, 80,1.2,80, padCol, 6);
+  mb.addBox(-10,1.3,0, 2.5,0.2,26, trim);
+  mb.addBox( 10,1.3,0, 2.5,0.2,26, trim);
+  mb.addBox(  0,1.3,0, 20, 0.2,2.5, trim);
+  mb.addBox(-62,8,-28, 30,16,26, dome, 3);
+  mb.addCyl(56,14,-36, 8,4, 28, 10,'y', padCol);
+  mb.addBox(56,30,-36, 14,4,14, trim);
+  mb.addBox(-52,4,34, 18,8,18, dome, 2);
+  return mb.build();
+}
+
+function buildCockpitMesh() {
+  const mb = new MeshBuilder();
+  const frame=[0.14,0.17,0.22,1], trim=[0.22,0.28,0.36,1];
+  mb.addWedge(0,-0.48,-0.78, 0.95,1.3, 0.22,0.34, 0.55, frame);
+  mb.addBox(-0.62,-0.45,-0.35, 0.25,0.35,0.85, trim);
+  mb.addBox( 0.62,-0.45,-0.35, 0.25,0.35,0.85, trim);
+  mb.addBox(-0.56,0.14,-0.74, 0.045,0.85,0.055, frame);
+  mb.addBox( 0.56,0.14,-0.74, 0.045,0.85,0.055, frame);
+  mb.addBox(0,0.55,-0.68, 1.18,0.05,0.08, frame);
+  mb.addBox(-0.62,0.42,-0.25, 0.05,0.06,0.92, frame);
+  mb.addBox( 0.62,0.42,-0.25, 0.05,0.06,0.92, frame);
+  mb.addWedge(0,-0.58,-1.9, 0.7,1.25, 0.16,0.35, 1.7, [0.55,0.62,0.72,1]);
+  return mb.build();
+}
+
+function buildMFDMesh() {
+  const mb = new MeshBuilder();
+  mb.addTri([-0.25,-0.37,-0.62],[0.25,-0.37,-0.62],[0.25,-0.16,-0.72], [0,1],[1,1],[1,0]);
+  mb.addTri([-0.25,-0.37,-0.62],[0.25,-0.16,-0.72],[-0.25,-0.16,-0.72], [0,1],[1,0],[0,0]);
+  return mb.build();
+}
+
+function buildGlassQuadMesh() {
+  const mb = new MeshBuilder();
+  mb.addTri([-0.6,-0.35,-0.71],[0.6,-0.35,-0.71],[0.6,0.56,-0.68], [0,1],[1,1],[1,0]);
+  mb.addTri([-0.6,-0.35,-0.71],[0.6,0.56,-0.68],[-0.6,0.56,-0.68], [0,1],[1,0],[0,0]);
+  return mb.build();
+}
+
+function buildInteriorMesh() {
+  const mb = new MeshBuilder();
+  const wall=[0.28,0.33,0.40,1], floor=[0.18,0.21,0.26,1], acc=[0.92,0.55,0.15,1];
+  mb.addBox(0,0.0,1.7, 3.0,0.15,6.4, floor, 4);
+  mb.addBox(0,2.25,1.7, 3.0,0.15,6.4, wall, 4);
+  mb.addBox(-1.45,1.15,1.7, 0.15,2.2,6.4, wall, 4);
+  mb.addBox( 1.45,1.15,1.7, 0.15,2.2,6.4, wall, 4);
+  mb.addBox(0,0.45,-0.1, 0.65,0.9,0.6, [0.15,0.18,0.22,1]);
+  mb.addBox(0,0.72,-1.0, 1.8,0.45,0.5, [0.12,0.16,0.22,1]);
+  // Subsystem chassis housings (cores rendered separately with live health color!)
+  mb.addBox(-1.18,1.0,1.5, 0.5,1.5,1.2, [0.22,0.25,0.3,1]); // Power Plant port
+  mb.addBox( 1.18,1.0,3.6, 0.5,1.4,1.1, [0.22,0.25,0.3,1]); // Shield Gen stbd-aft
+  mb.addBox(-1.18,1.0,3.6, 0.5,1.4,1.1, [0.22,0.25,0.3,1]); // QT Drive port-aft
+  // Rear airlock bulkhead
+  mb.addBox(0,1.1,4.82, 1.6,2.0,0.18, [0.25,0.29,0.35,1]);
+  mb.addBox(0,2.02,4.72, 1.8,0.15,0.15, acc);
+  return mb.build();
+}
+
+function buildUnitBox() {
+  const mb = new MeshBuilder();
+  mb.addBox(0,0,0, 1,1,1, [1,1,1,1], 1);
+  return mb.build();
+}
+
+function buildCrystalMesh() {
+  const mb = new MeshBuilder();
+  const col = [0.45, 0.96, 1.0, 1.0];
+  mb.addCyl(0, 1.0, 0, 0.48, 0.08, 2.2, 6, 'y', col);
+  mb.addCyl(0.32, 0.65, 0.2, 0.28, 0.05, 1.4, 5, 'y', [0.85,0.95,1,1]);
+  return mb.build();
+}
+
+const MESHES = {
+  aureliaRing: buildRingMesh(PLANETS[1].rings.inner, PLANETS[1].rings.outer, 80),
+  atmo: buildSphereMesh(32, 20, [1,1,1,1], true),
+  sphere: buildSphereMesh(16, 10, [1,1,1,1], false),
+  plume: buildPlumeMesh(12),
+  crystal: buildCrystalMesh(),
+  ships: {
+    valiant: buildValiantMesh(),
+    arrowhead: buildArrowheadMesh(),
+    bulwark: buildBulwarkMesh()
+  },
+  pirateShip: buildPirateShipMesh(),
+  station: buildStationMesh(),
+  outpostVespera: buildOutpostMesh(false),
+  outpostCryon: buildOutpostMesh(true),
+  cockpit: buildCockpitMesh(),
+  mfd: buildMFDMesh(),
+  glass: buildGlassQuadMesh(),
+  interior: buildInteriorMesh(),
+  box: buildUnitBox(),
+  asteroids: [buildAsteroidMesh(1), buildAsteroidMesh(2), buildAsteroidMesh(3)]
+};
+
+// ============================================================================
+// 4. WEBGL2 SHADERS & POST-PROCESSING PIPELINE
+// ============================================================================
+const FAR_PLANE = 4000000.0;
+const FCOEF = 1.0 / Math.log2(FAR_PLANE + 1.0);
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
+  return s;
+}
+function makeProgram(vsSrc, fsSrc) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(p));
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) {
+    const info = gl.getActiveUniform(p, i);
+    u[info.name] = gl.getUniformLocation(p, info.name);
+  }
+  return { p, u };
+}
+
+const QUAD_VS = `#version 300 es
+out vec2 vUv;
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const SKY_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform mat4 uInvViewProj;
+uniform vec3 uSunDir;
+uniform vec3 uAtmoCol;
+uniform float uAtmoMix;
+uniform float uTime;
+
+float hash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1); p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float noise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash(i+vec3(0,0,0)), hash(i+vec3(1,0,0)), f.x),
+                 mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x),
+                 mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.05; a *= 0.5; }
+  return v;
+}
+void main() {
+  vec4 wp = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 dir = normalize(wp.xyz / wp.w);
+  float neb1 = fbm(dir * 2.6 + vec3(0.4, 1.2, 0.7));
+  float neb2 = fbm(dir * 5.1 - vec3(1.1, 0.2, 0.9));
+  vec3 spaceCol = vec3(0.012, 0.018, 0.032);
+  spaceCol += vec3(0.04, 0.12, 0.22) * pow(neb1, 2.2);
+  spaceCol += vec3(0.18, 0.06, 0.14) * pow(neb2, 3.0);
+
+  vec3 g1 = floor(dir * 240.0);
+  float s1 = hash(g1);
+  if (s1 > 0.9935) {
+    spaceCol += vec3(0.85, 0.93, 1.0) * pow((s1 - 0.9935) / 0.0065, 2.0) * 1.8 * (0.7 + 0.3 * sin(uTime * 3.0 + s1 * 200.0));
+  }
+  float s2 = hash(floor(dir * 420.0));
+  if (s2 > 0.996) spaceCol += vec3(1.0, 0.85, 0.65) * 0.9;
+
+  float sunDot = max(dot(dir, uSunDir), 0.0);
+  spaceCol += vec3(1.0, 0.88, 0.7) * pow(sunDot, 220.0) * 3.5;
+  spaceCol += vec3(0.9, 0.55, 0.25) * pow(sunDot, 16.0) * 0.28;
+
+  float elev = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 atmoSky = mix(uAtmoCol * 1.2, uAtmoCol * 0.22, pow(elev, 0.65));
+  atmoSky += vec3(1.0, 0.72, 0.45) * pow(sunDot, 12.0) * 0.55;
+  fragColor = vec4(mix(spaceCol, atmoSky, uAtmoMix), 1.0);
+}`;
+
+const WORLD_VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNorm;
+layout(location=2) in vec2 aUv;
+layout(location=3) in vec4 aCol;
+uniform mat4 uModelView;
+uniform mat4 uProj;
+out vec3 vViewPos;
+out vec3 vViewNorm;
+out vec2 vUv;
+out vec4 vCol;
+out float vLogZ;
+void main() {
+  vec4 vp = uModelView * vec4(aPos, 1.0);
+  vViewPos = vp.xyz;
+  vViewNorm = normalize(mat3(uModelView) * aNorm);
+  vUv = aUv; vCol = aCol;
+  gl_Position = uProj * vp;
+  vLogZ = 1.0 + gl_Position.w;
+}`;
+
+// GPU-Instanced World Vertex Shader for planetary surface boulders & mineral veins
+const WORLD_INST_VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNorm;
+layout(location=2) in vec2 aUv;
+layout(location=3) in vec4 aCol;
+layout(location=4) in vec4 aInst0;
+layout(location=5) in vec4 aInst1;
+layout(location=6) in vec4 aInst2;
+layout(location=7) in vec4 aInst3;
+layout(location=8) in vec4 aInstCol;
+uniform mat4 uProj;
+out vec3 vViewPos;
+out vec3 vViewNorm;
+out vec2 vUv;
+out vec4 vCol;
+out float vLogZ;
+void main() {
+  mat4 mv = mat4(aInst0, aInst1, aInst2, aInst3);
+  vec4 vp = mv * vec4(aPos, 1.0);
+  vViewPos = vp.xyz;
+  vViewNorm = normalize(mat3(mv) * aNorm);
+  vUv = aUv; vCol = aCol * aInstCol;
+  gl_Position = uProj * vp;
+  vLogZ = 1.0 + gl_Position.w;
+}`;
+
+const WORLD_FS = `#version 300 es
+precision highp float;
+in vec3 vViewPos;
+in vec3 vViewNorm;
+in vec2 vUv;
+in vec4 vCol;
+in float vLogZ;
+out vec4 fragColor;
+
+uniform sampler2D uAlbedo;
+uniform sampler2D uNormal;
+uniform sampler2D uRough;
+uniform vec3 uSunDir;
+uniform vec3 uAtmoCol;
+uniform vec3 uTint;
+uniform float uEmissiveBoost;
+uniform float uUseTex;
+uniform float uFcoef;
+uniform float uAtmoMix;
+uniform vec4 uPtLight0;
+uniform vec3 uPtColor0;
+uniform vec4 uPtLight1;
+uniform vec3 uPtColor1;
+
+void main() {
+  gl_FragDepth = log2(max(1e-6, vLogZ)) * uFcoef;
+  vec3 texAlb = texture(uAlbedo, vUv).rgb;
+  vec3 texRgh = texture(uRough, vUv).rgb;
+  vec3 texNrm = texture(uNormal, vUv).xyz * 2.0 - 1.0;
+
+  vec3 baseCol = mix(vCol.rgb, vCol.rgb * texAlb, uUseTex) * uTint;
+  float rough = mix(0.45, texRgh.r, uUseTex);
+  float metal = mix(0.65, texRgh.g, uUseTex);
+  float emissive = mix(0.0, texRgh.b, uUseTex) + uEmissiveBoost;
+
+  vec3 N = normalize(vViewNorm + texNrm * 0.20 * uUseTex);
+  vec3 V = normalize(-vViewPos);
+  vec3 L = normalize(uSunDir);
+  vec3 H = normalize(L + V);
+
+  float NdotL = max(dot(N, L), 0.0);
+  float NdotV = max(dot(N, V), 0.001);
+  float NdotH = max(dot(N, H), 0.0);
+
+  vec3 F0 = mix(vec3(0.04), baseCol, metal);
+  vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+  vec3 spec = F * pow(NdotH, mix(128.0, 8.0, rough)) * (1.2 - rough * 0.8);
+  vec3 diff = baseCol * (1.0 - metal * 0.65) * NdotL;
+
+  float rim = pow(1.0 - NdotV, 3.5);
+  vec3 col = baseCol * vec3(0.11, 0.14, 0.20) + vec3(0.06, 0.18, 0.28) * rim
+           + (diff + spec) * vec3(1.0, 0.95, 0.88) * 1.45;
+
+  if (uPtLight0.w > 0.01) {
+    vec3 ld = uPtLight0.xyz - vViewPos;
+    col += uPtColor0 * (uPtLight0.w / (dot(ld, ld) + 1.0)) * max(dot(N, normalize(ld)), 0.15) * baseCol;
+  }
+  if (uPtLight1.w > 0.01) {
+    vec3 ld = uPtLight1.xyz - vViewPos;
+    col += uPtColor1 * (uPtLight1.w / (dot(ld, ld) + 1.0)) * max(dot(N, normalize(ld)), 0.15) * baseCol;
+  }
+
+  if (vCol.b > 0.92 && vCol.r < 0.35) emissive += 1.4;
+  if (vCol.r > 0.92 && vCol.g < 0.45) emissive += 1.4;
+  col += baseCol * emissive;
+
+  float fog = 1.0 - exp(-length(vViewPos) * 0.00008 * uAtmoMix);
+  col = mix(col, uAtmoCol, fog);
+  fragColor = vec4(col, 1.0);
+}`;
+
+const ATMO_FS = `#version 300 es
+precision highp float;
+in vec3 vViewPos;
+in vec3 vViewNorm;
+in float vLogZ;
+out vec4 fragColor;
+uniform vec3 uSunDir;
+uniform vec3 uAtmoCol;
+uniform float uFcoef;
+void main() {
+  gl_FragDepth = log2(max(1e-6, vLogZ)) * uFcoef;
+  vec3 V = normalize(-vViewPos);
+  vec3 N = normalize(vViewNorm);
+  float fres = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.8);
+  float sun = smoothstep(-0.35, 0.6, dot(N, normalize(uSunDir)));
+  vec3 col = mix(uAtmoCol * 0.7, uAtmoCol * 1.4, fres) * (0.25 + 0.95 * sun);
+  fragColor = vec4(col * fres * 1.15, fres * 0.65);
+}`;
+
+// Planetary Orbital Ring Shader with Planet Shadow Penumbra
+const RING_FS = `#version 300 es
+precision highp float;
+in vec3 vViewPos;
+in vec2 vUv;
+in float vLogZ;
+out vec4 fragColor;
+uniform vec3 uSunDir;
+uniform vec3 uPlanetViewPos;
+uniform float uPlanetRadius;
+uniform float uFcoef;
+void main() {
+  gl_FragDepth = log2(max(1e-6, vLogZ)) * uFcoef;
+  float r = vUv.x;
+  float edge = smoothstep(0.0, 0.08, r) * (1.0 - smoothstep(0.92, 1.0, r));
+  float bands = 0.55 + 0.45 * sin(r * 95.0) * cos(r * 23.0);
+  float gap = smoothstep(0.02, 0.06, abs(r - 0.58));
+  float alpha = edge * bands * gap * 0.72;
+  if (alpha < 0.02) discard;
+
+  vec3 L = normalize(uSunDir);
+  vec3 oc = vViewPos - uPlanetViewPos;
+  float proj = dot(oc, L);
+  float shadow = 1.0;
+  if (proj < 0.0) {
+    float d2 = dot(oc, oc) - proj * proj;
+    shadow = smoothstep(uPlanetRadius * 0.96, uPlanetRadius * 1.04, sqrt(max(0.0, d2)));
+  }
+  vec3 ringCol = mix(vec3(0.55, 0.44, 0.34), vec3(0.92, 0.80, 0.62), bands);
+  fragColor = vec4(ringCol * (0.12 + 0.95 * shadow), alpha);
+}`;
+
+const FX_VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+uniform mat4 uModelView;
+uniform mat4 uProj;
+out float vLogZ;
+out vec3 vLocal;
+void main() {
+  vLocal = aPos;
+  vec4 vp = uModelView * vec4(aPos, 1.0);
+  gl_Position = uProj * vp;
+  vLogZ = 1.0 + gl_Position.w;
+}`;
+
+const FX_FS = `#version 300 es
+precision highp float;
+in float vLogZ;
+in vec3 vLocal;
+out vec4 fragColor;
+uniform vec4 uColor;
+uniform float uFcoef;
+uniform float uMode; // 0 = solid/laser, 1 = volumetric plume
+uniform float uTime;
+void main() {
+  gl_FragDepth = log2(max(1e-6, vLogZ)) * uFcoef;
+  if (uMode > 0.5) {
+    float t = clamp(vLocal.z, 0.0, 1.0);
+    float rad = 1.0 - clamp(length(vLocal.xy) / mix(1.0, 0.2, t), 0.0, 1.0);
+    float pulse = 0.78 + 0.22 * sin(t * 24.0 - uTime * 38.0);
+    float a = pow(rad, 1.4) * (1.0 - t) * pulse * uColor.a;
+    fragColor = vec4(uColor.rgb * (1.4 - t * 0.6), a);
+  } else {
+    fragColor = uColor;
+  }
+}`;
+
+const COCKPIT_VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNorm;
+layout(location=2) in vec2 aUv;
+layout(location=3) in vec4 aCol;
+uniform mat4 uModelView;
+uniform mat4 uProj;
+out vec3 vViewPos;
+out vec3 vNorm;
+out vec2 vUv;
+out vec4 vCol;
+void main() {
+  vec4 vp = uModelView * vec4(aPos, 1.0);
+  vViewPos = vp.xyz;
+  vNorm = normalize(mat3(uModelView) * aNorm);
+  vUv = aUv; vCol = aCol;
+  gl_Position = uProj * vp;
+}`;
+
+const COCKPIT_FS = `#version 300 es
+precision highp float;
+in vec3 vViewPos;
+in vec3 vNorm;
+in vec2 vUv;
+in vec4 vCol;
+out vec4 fragColor;
+uniform sampler2D uAlbedo;
+uniform float uIsEmissiveTex;
+uniform vec3 uOverrideTint;
+uniform float uUseOverride;
+void main() {
+  vec3 tex = texture(uAlbedo, vUv).rgb;
+  if (uIsEmissiveTex > 0.5) { fragColor = vec4(tex * 1.45, 1.0); return; }
+  if (uUseOverride > 0.5) { fragColor = vec4(uOverrideTint * 1.7, 1.0); return; }
+  vec3 N = normalize(vNorm), V = normalize(-vViewPos), L = normalize(vec3(0.4, 0.8, 0.5));
+  float diff = max(dot(N, L), 0.0);
+  float spec = pow(max(dot(N, normalize(L + V)), 0.0), 32.0);
+  vec3 base = vCol.rgb * mix(vec3(1.0), tex, 0.65);
+  fragColor = vec4(base * (0.28 + 0.85 * diff) + vec3(0.35) * spec, 1.0);
+}`;
+
+// Canopy Glass Atmospheric Entry Plasma & Rain Shader
+const COCKPIT_GLASS_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform float uEntryHeat;
+uniform float uWeather;
+uniform float uTime;
+
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+  vec2 c = vUv - 0.5;
+  float edge = smoothstep(0.24, 0.56, length(c));
+  vec3 col = vec3(0.0);
+  float alpha = 0.0;
+
+  if (uEntryHeat > 0.02) {
+    float wave = 0.5 + 0.5 * sin(vUv.x * 22.0 + sin(vUv.y * 14.0 - uTime * 18.0) * 2.0 + uTime * 15.0);
+    vec3 plasma = mix(vec3(1.0, 0.35, 0.08), vec3(1.0, 0.78, 0.35), wave);
+    col += plasma * edge * wave * uEntryHeat * 1.5;
+    alpha += edge * uEntryHeat * 0.55;
+  }
+
+  if (uWeather > 0.02) {
+    vec2 g = vec2(vUv.x * 26.0, vUv.y * 14.0 - uTime * 3.8);
+    vec2 id = floor(g), f = fract(g);
+    float rnd = h21(id);
+    if (rnd > 0.78) {
+      float d = length((f - vec2(0.5, 0.5)) * vec2(1.0, 0.35));
+      float drop = smoothstep(0.24, 0.04, d);
+      col += vec3(0.45, 0.78, 0.95) * drop * uWeather;
+      alpha += drop * uWeather * 0.42;
+    }
+  }
+  if (alpha < 0.005) discard;
+  fragColor = vec4(col, clamp(alpha, 0.0, 0.85));
+}`;
+
+const BLOOM_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+uniform float uExtract;
+void main() {
+  if (uExtract > 0.5) {
+    vec3 c = texture(uTex, vUv).rgb;
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    fragColor = vec4(c * smoothstep(0.85, 1.6, lum), 1.0);
+    return;
+  }
+  vec2 px = uDir / vec2(textureSize(uTex, 0));
+  vec3 sum = texture(uTex, vUv).rgb * 0.227027;
+  sum += texture(uTex, vUv + px * 1.3846).rgb * 0.316216;
+  sum += texture(uTex, vUv - px * 1.3846).rgb * 0.316216;
+  sum += texture(uTex, vUv + px * 3.2307).rgb * 0.070270;
+  sum += texture(uTex, vUv - px * 3.2307).rgb * 0.070270;
+  fragColor = vec4(sum, 1.0);
+}`;
+
+const COMP_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uQT;
+uniform float uTime;
+uniform float uDmgFlash;
+
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+void main() {
+  vec2 centered = vUv - 0.5;
+  float r = length(centered);
+  vec2 uvR = vUv, uvG = vUv, uvB = vUv;
+  vec3 qtGlow = vec3(0.0);
+  if (uQT > 0.01) {
+    float ang = atan(centered.y, centered.x);
+    float streak = pow(sin(ang * 24.0 + uTime * 9.0) * 0.5 + 0.5, 4.0)
+                 + pow(sin(ang * 43.0 - uTime * 15.0) * 0.5 + 0.5, 6.0);
+    qtGlow = vec3(0.2, 0.72, 1.0) * streak * smoothstep(0.12, 0.72, r) * uQT * 1.35;
+    vec2 shift = normalize(centered + 1e-4) * r * 0.025 * uQT;
+    uvR -= shift; uvB += shift;
+  }
+  vec3 scene = vec3(texture(uScene, uvR).r, texture(uScene, uvG).g, texture(uScene, uvB).b);
+  vec3 col = aces(scene + texture(uBloom, vUv).rgb * 0.85 + qtGlow);
+  col *= 1.0 - smoothstep(0.45, 1.05, r) * 0.35;
+  col = mix(col, vec3(0.95, 0.12, 0.16), uDmgFlash * 0.45);
+  fragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+}`;
+
+const INST_MAX = 512;
+const INST_DATA = new Float32Array(INST_MAX * 20);
+const INST_VBO = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, INST_VBO);
+gl.bufferData(gl.ARRAY_BUFFER, INST_DATA.byteLength, gl.DYNAMIC_DRAW);
+
+function makeInstancedVAO(mesh) {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  [3, 3, 2, 4].forEach((sz, loc) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.bufs[loc]);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, 0, 0);
+  });
+  gl.bindBuffer(gl.ARRAY_BUFFER, INST_VBO);
+  const stride = 20 * 4;
+  for (let c = 0; c < 4; c++) {
+    gl.enableVertexAttribArray(4 + c);
+    gl.vertexAttribPointer(4 + c, 4, gl.FLOAT, false, stride, c * 16);
+    gl.vertexAttribDivisor(4 + c, 1);
+  }
+  gl.enableVertexAttribArray(8);
+  gl.vertexAttribPointer(8, 4, gl.FLOAT, false, stride, 64);
+  gl.vertexAttribDivisor(8, 1);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
+  gl.bindVertexArray(null);
+  return { vao, count: mesh.count, type: mesh.type };
+}
+const INST_MESHES = {
+  rock: makeInstancedVAO(MESHES.asteroids[0]),
+  crystal: makeInstancedVAO(MESHES.crystal),
+  salvage: makeInstancedVAO(MESHES.box)
+};
+  sky: makeProgram(QUAD_VS, SKY_FS),
+  world: makeProgram(WORLD_VS, WORLD_FS),
+  worldInst: makeProgram(WORLD_INST_VS, WORLD_FS),
+  atmo: makeProgram(WORLD_VS, ATMO_FS),
+  ring: makeProgram(WORLD_VS, RING_FS),
+  fx: makeProgram(FX_VS, FX_FS),
+  cockpit: makeProgram(COCKPIT_VS, COCKPIT_FS),
+  glass: makeProgram(COCKPIT_VS, COCKPIT_GLASS_FS),
+  bloom: makeProgram(QUAD_VS, BLOOM_FS),
+  comp: makeProgram(QUAD_VS, COMP_FS)
+};
+const EMPTY_VAO = gl.createVertexArray();
+
+let FBO = { w: 0, h: 0, scene: null, b1: null, b2: null };
+function makeRT(w, h, withDepth, isHDR) {
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, isHDR ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, isHDR ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  let rb = null;
+  if (withDepth) {
+    rb = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fb, tex, rb };
+}
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const w = Math.max(2, (window.innerWidth * dpr)|0), h = Math.max(2, (window.innerHeight * dpr)|0);
+  if (FBO.w === w && FBO.h === h) return;
+  glCanvas.width = w; glCanvas.height = h;
+  hudCanvas.width = window.innerWidth; hudCanvas.height = window.innerHeight;
+  [FBO.scene, FBO.b1, FBO.b2].forEach(rt => {
+    if (!rt) return;
+    gl.deleteFramebuffer(rt.fb); gl.deleteTexture(rt.tex);
+    if (rt.rb) gl.deleteRenderbuffer(rt.rb);
+  });
+  FBO.w = w; FBO.h = h;
+  FBO.scene = makeRT(w, h, true, hasFloatFBO);
+  const bw = Math.max(2, w >> 1), bh = Math.max(2, h >> 1);
+  FBO.b1 = makeRT(bw, bh, false, false);
+  FBO.b2 = makeRT(bw, bh, false, false);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ============================================================================
+// 5. SPATIALIZED 3D WEB AUDIO PROCEDURAL SYNTHESIZER (HRTF PANNER)
+// ============================================================================
+const SFX = {
+  ctx: null, comp: null, engGain: null, engFilter: null, qtGain: null, qtOsc: null,
+  repGain: null, ready: false,
+  init() {
+    if (this.ready) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    const comp = this.ctx.createDynamicsCompressor();
+    const master = this.ctx.createGain(); master.gain.value = 0.44;
+    comp.connect(master); master.connect(this.ctx.destination);
+
+    const sr = this.ctx.sampleRate, len = sr * 2;
+    this.noiseBuf = this.ctx.createBuffer(1, len, sr);
+    const d = this.noiseBuf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { last = (last + 0.04 * (Math.random()*2-1)) / 1.04; d[i] = last * 3.2; }
+
+    const ns = this.ctx.createBufferSource(); ns.buffer = this.noiseBuf; ns.loop = true;
+    this.engFilter = this.ctx.createBiquadFilter(); this.engFilter.type = 'lowpass'; this.engFilter.frequency.value = 110;
+    this.engGain = this.ctx.createGain(); this.engGain.gain.value = 0.02;
+    ns.connect(this.engFilter); this.engFilter.connect(this.engGain); this.engGain.connect(comp); ns.start();
+
+    this.qtOsc = this.ctx.createOscillator(); this.qtOsc.type = 'sawtooth'; this.qtOsc.frequency.value = 80;
+    const qtF = this.ctx.createBiquadFilter(); qtF.type = 'bandpass'; qtF.frequency.value = 320;
+    this.qtGain = this.ctx.createGain(); this.qtGain.gain.value = 0;
+    this.qtOsc.connect(qtF); qtF.connect(this.qtGain); this.qtGain.connect(comp); this.qtOsc.start();
+
+    const rOsc = this.ctx.createOscillator(); rOsc.type = 'triangle'; rOsc.frequency.value = 155;
+    this.repGain = this.ctx.createGain(); this.repGain.gain.value = 0;
+    rOsc.connect(this.repGain); this.repGain.connect(comp); rOsc.start();
+
+    this.comp = comp; this.ready = true;
+  },
+  syncListener(camQuat) {
+    if (!this.ready) return;
+    const L = this.ctx.listener;
+    const fwd = Q.rotVec([0,0,-1], camQuat), up = Q.rotVec([0,1,0], camQuat);
+    if (L.positionX) {
+      const t = this.ctx.currentTime;
+      L.positionX.setValueAtTime(0, t); L.positionY.setValueAtTime(0, t); L.positionZ.setValueAtTime(0, t);
+      L.forwardX.setValueAtTime(fwd[0], t); L.forwardY.setValueAtTime(fwd[1], t); L.forwardZ.setValueAtTime(fwd[2], t);
+      L.upX.setValueAtTime(up[0], t); L.upY.setValueAtTime(up[1], t); L.upZ.setValueAtTime(up[2], t);
+    } else if (L.setOrientation) {
+      L.setPosition(0,0,0);
+      L.setOrientation(fwd[0], fwd[1], fwd[2], up[0], up[1], up[2]);
+    }
+  },
+  makePanner(relPos) {
+    if (!relPos) return this.comp;
+    const p = this.ctx.createPanner();
+    p.panningModel = 'HRTF'; p.distanceModel = 'inverse';
+    p.refDistance = 85; p.maxDistance = 4500; p.rolloffFactor = 1.1;
+    p.positionX ? (p.positionX.value = relPos[0], p.positionY.value = relPos[1], p.positionZ.value = relPos[2])
+                : p.setPosition(relPos[0], relPos[1], relPos[2]);
+    p.connect(this.comp);
+    return p;
+  },
+  updateContinuous(thrustLevel, boost, qtSpool, qtActive, beaming) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    this.engGain.gain.setTargetAtTime(clamp(0.025 + thrustLevel * 0.22 + (boost ? 0.18 : 0), 0.02, 0.45), t, 0.08);
+    this.engFilter.frequency.setTargetAtTime(95 + thrustLevel * 260 + (boost ? 380 : 0), t, 0.08);
+    this.qtGain.gain.setTargetAtTime(qtActive ? 0.22 : qtSpool * 0.16, t, 0.06);
+    this.qtOsc.frequency.setTargetAtTime(qtActive ? 420 : 80 + qtSpool * 320, t, 0.08);
+    this.repGain.gain.setTargetAtTime(beaming ? 0.13 : 0.0, t, 0.04);
+  },
+  laser(pitch=1, relPos=null) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(920*pitch, t); o.frequency.exponentialRampToValueAtTime(160*pitch, t+0.11);
+    g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t+0.12);
+    o.connect(g); g.connect(this.makePanner(relPos)); o.start(t); o.stop(t+0.13);
+  },
+  impact(shielded=true, relPos=null) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, ns = this.ctx.createBufferSource(); ns.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter(); f.type = shielded ? 'bandpass' : 'lowpass'; f.frequency.value = shielded ? 720 : 280;
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t+0.24);
+    ns.connect(f); f.connect(g); g.connect(this.makePanner(relPos)); ns.start(t); ns.stop(t+0.25);
+  },
+  beep(freq=660, dur=0.07, vol=0.09) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t+dur);
+    o.connect(g); g.connect(this.comp); o.start(t); o.stop(t+dur+0.01);
+  },
+  boom(relPos=null) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, ns = this.ctx.createBufferSource(); ns.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass';
+    f.frequency.setValueAtTime(480, t); f.frequency.exponentialRampToValueAtTime(55, t+0.8);
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.55, t); g.gain.exponentialRampToValueAtTime(0.001, t+0.85);
+    ns.connect(f); f.connect(g); g.connect(this.makePanner(relPos)); ns.start(t); ns.stop(t+0.9);
+  }
+};
+
+// ============================================================================
+// 6. WORLD STATE, FLEET CATALOG, COMMODITIES & UPGRADES
+// ============================================================================
+const SHIPS = {
+  valiant:   { id:'valiant',   name:'AEGIS VALIANT',   cost:0,    cargoCap:12, accel:88,  maxSpd:280, maxHull:100, maxShield:100, maxMissiles:6, desc:'Balanced Medium Fighter (12 SCU)' },
+  arrowhead: { id:'arrowhead', name:'ANVIL ARROWHEAD', cost:3200, cargoCap:4,  accel:132, maxSpd:350, maxHull:78,  maxShield:85,  maxMissiles:4, desc:'Agile Interceptor (4 SCU, +50% Thrust)' },
+  bulwark:   { id:'bulwark',   name:'DRAKE BULWARK',   cost:4800, cargoCap:36, accel:64,  maxSpd:225, maxHull:165, maxShield:150, maxMissiles:8, desc:'Heavy Freighter / Gunship (36 SCU)' }
+};
+
+const UPGRADES = [
+  { key:'wep', name:'Laser Repeaters', cost:[900, 2100], effect:'+25% Damage & Regen / tier' },
+  { key:'thr', name:'Main Thrusters',  cost:[900, 2100], effect:'+20% Accel & Top Speed / tier' },
+  { key:'shd', name:'Shield Array',    cost:[950, 2200], effect:'+25% Capacity & Regen / tier' },
+  { key:'min', name:'Mining Laser',    cost:[800, 1800], effect:'+40% Extraction & Stability / tier' }
+];
+
+const COMMODITIES = [
+  { id:'med', name:'Medical Supplies', aether:34,  arcadia:68,  cryon:74,  belt:82 },
+  { id:'agr', name:'Agricium Ore',     aether:94,  arcadia:48,  cryon:88,  belt:52 },
+  { id:'lar', name:'Laranite',         aether:148, arcadia:120, cryon:92,  belt:84 },
+  { id:'qtf', name:'Quantum Fuel',     aether:22,  arcadia:46,  cryon:38,  belt:54 }
+];
+
+const STATE = {
+  started: false, time: 0,
+  mode: 'FLIGHT', // 'FLIGHT' | 'INTERIOR' | 'EVA'
+  cameraView: 'COCKPIT', // 'COCKPIT' | 'CHASE'
+  chasePos: [0, 50, 308], chaseQuat: Q.ident(),
+  uec: 5000, originRebases: 0, worldOffset: [0,0,0],
+  damageFlash: 0, modalOpen: false, nearDock: null,
+  activeBounty: { active: false, kills: 0, goal: 2, reward: 2400 },
+  cargo: { med: 0, agr: 0, lar: 0, qtf: 0 },
+  ownedShips: { valiant: true, arrowhead: false, bulwark: false },
+  upgrades: { wep: 1, thr: 1, shd: 1, min: 1 },
+  hitIndicators: [], // { ang, life }
+  ship: {
+    classId: 'valiant',
+    pos: [0, 45, 290], vel: [0,0,0], quat: Q.ident(), angVel: [0,0,0],
+    coupled: true, gearDown: false, landed: false,
+    hull: 100, maxHull: 100,
+    shields: [100, 100, 100, 100], maxShield: 100, shieldDelay: 0,
+    subsystems: { power: 100, shield: 100, qt: 100 },
+    wepCap: 100, boostCap: 100, heat: 18,
+    power: [0.34, 0.33, 0.33], missiles: 6,
+    qtSpool: 0, qtActive: false, qtTargetIdx: 1,
+    fireTimer: 0, lockTimer: 0, lockedId: -1,
+    reactorOverclock: 0, weaponMode: 'COMBAT', // 'COMBAT' | 'MINING'
+    miningHit: null, miningAst: null, thrustVis: 0, boostVis: false
+  },
+  interior: { pos: [0, 1.35, 0.1], yaw: 0, pitch: 0, repairingSub: null, beamEnd: null },
+  eva: { pos: [0,0,0], vel: [0,0,0], quat: Q.ident(), repairing: false, beamEnd: null },
+  planets: PLANETS.map(p => ({ ...p, center: [...p.center] })),
+  stations: [0, 0, 0],
+  stationPos: [0, 0, 0],
+  ringStationPos: [PLANETS[1].center[0], PLANETS[1].center[1] + 92000, PLANETS[1].center[2] + 135000],
+  frameId: 0,
+  surfaceDeposits: new Map(),
+  salvagedCells: new Set(),
+  activeSalvage: [],
+  outposts: PLANET_POIS.map(poi => {
+    const pl = PLANETS[poi.planetIdx];
+    const baseQ = alignUpQuat(poi.dir);
+    return {
+      ...poi,
+      pos: V3.add(pl.center, V3.scale(poi.dir, pl.radius)),
+      quat: poi.kind === 'wreck' ? Q.mul(baseQ, Q.axisAngle([0.2, 0, 1], 0.35)) : baseQ
+    };
+  }),
+  beacons: [], asteroids: [], enemies: [], bolts: [], missiles: [], particles: []
+};
+
+function initWorld() {
+  STATE.beacons = [
+    { name: 'AETHER STATION',     pos: [...STATE.stationPos],     dropDist: 420,  type: 'station' },
+    ...STATE.outposts.map(o => ({ name: o.name, pos: [...o.pos], dropDist: o.dropDist, type: o.kind })),
+    { name: 'GRIM ASTEROID BELT', pos: [75000, 11000, -110000],  dropDist: 1600, type: 'belt' },
+    { name: 'KESTREL BOUNTY',     pos: [-85000, 18000, -68000],  dropDist: 1400, type: 'bounty' },
+    { name: 'AURELIA RING HUB',   pos: [...STATE.ringStationPos], dropDist: 550,  type: 'station' }
+  ];
+  const beltC = STATE.beacons[2].pos;
+  const ores = ['agr', 'lar', 'qtf'];
+  for (let i = 0; i < 68; i++) {
+    const a = (i / 68) * Math.PI * 2 + hash3(i,2,1);
+    const rad = 500 + hash3(i,4,5) * 2600;
+    STATE.asteroids.push({
+      pos: [beltC[0] + Math.cos(a)*rad, beltC[1] + (hash3(i,7,8)-0.5)*900, beltC[2] + Math.sin(a)*rad],
+      scale: 18 + hash3(i,9,3) * 75,
+      meshIdx: i % 3, rot: [hash3(i,1,9)*6, hash3(i,2,8)*6, 0],
+      mineable: i % 2 === 0, oreType: ores[i % 3], oreLeft: 6, temp: 0
+    });
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = (i/12)*Math.PI*2;
+    STATE.asteroids.push({
+      pos: [Math.cos(a)*950, (hash3(i,5,1)-0.5)*300, Math.sin(a)*950],
+      scale: 14 + hash3(i,3,2)*34, meshIdx: i % 3, rot: [i, i*0.7, 0],
+      mineable: true, oreType: 'agr', oreLeft: 4, temp: 0
+    });
+  }
+  spawnEnemiesAt(STATE.beacons[2].pos, 2, 'CRIMSON RAIDER');
+  spawnEnemiesAt(STATE.beacons[3].pos, 3, 'KESTREL PIRATE');
+}
+function spawnEnemiesAt(center, count, prefix) {
+  for (let i = 0; i < count; i++) {
+    const ang = (i / Math.max(1, count)) * Math.PI * 2;
+    STATE.enemies.push({
+      id: Math.random().toString(36).slice(2, 8),
+      name: `${prefix}-${10 + ((Math.random()*89)|0)}`,
+      pos: [center[0]+Math.cos(ang)*550, center[1]+(i-1)*120, center[2]+Math.sin(ang)*550],
+      vel: [0,0,0], quat: Q.ident(), hull: 100, shield: 100,
+      fireCd: 1.0 + Math.random()*1.5, bounty: 950 + ((Math.random()*650)|0)
+    });
+  }
+}
+initWorld();
+
+function shipSpecs() {
+  const base = SHIPS[STATE.ship.classId];
+  return {
+    ...base,
+    accel: base.accel * (1 + (STATE.upgrades.thr - 1) * 0.2),
+    maxSpd: base.maxSpd * (1 + (STATE.upgrades.thr - 1) * 0.2),
+    maxHull: base.maxHull,
+    maxShield: Math.round(base.maxShield * (1 + (STATE.upgrades.shd - 1) * 0.25))
+  };
+}
+
+// ============================================================================
+// 7. INPUT HANDLING & MODE TOGGLES
+// ============================================================================
+const keys = new Set();
+const mouse = { dx: 0, dy: 0, nx: 0, ny: 0, lmb: false, rmb: false, dragging: false };
+
+function toast(msg, color='var(--cyan)') {
+  const feed = document.getElementById('toast-feed');
+  const el = document.createElement('div');
+  el.className = 'toast'; el.style.borderLeftColor = color; el.textContent = msg;
+  feed.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
+window.addEventListener('blur', () => { keys.clear(); mouse.lmb = mouse.rmb = mouse.dragging = false; });
+window.addEventListener('contextmenu', e => e.preventDefault());
+
+glCanvas.addEventListener('mousedown', e => {
+  SFX.init();
+  if (!STATE.started || STATE.modalOpen) return;
+  if (document.pointerLockElement !== glCanvas && e.button === 0) glCanvas.requestPointerLock?.();
+  if (e.button === 0) { mouse.lmb = true; mouse.dragging = true; }
+  if (e.button === 2) { mouse.rmb = true; fireMissile(); }
+});
+window.addEventListener('mouseup', e => {
+  if (e.button === 0) { mouse.lmb = false; mouse.dragging = false; }
+  if (e.button === 2) mouse.rmb = false;
+});
+window.addEventListener('mousemove', e => {
+  if (!STATE.started || STATE.modalOpen) return;
+  if (document.pointerLockElement === glCanvas) {
+    mouse.dx += e.movementX; mouse.dy += e.movementY;
+    mouse.nx = clamp(mouse.nx + e.movementX * 0.0022, -1, 1);
+    mouse.ny = clamp(mouse.ny + e.movementY * 0.0022, -1, 1);
+  } else if (mouse.dragging || STATE.mode !== 'FLIGHT') {
+    mouse.dx += e.movementX; mouse.dy += e.movementY;
+  } else {
+    mouse.nx = clamp((e.clientX / window.innerWidth) * 2 - 1, -1, 1);
+    mouse.ny = clamp((e.clientY / window.innerHeight) * 2 - 1, -1, 1);
+  }
+});
+
+window.addEventListener('keydown', e => {
+  const code = e.code;
+  if (['Space','Tab','F4','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(code)) e.preventDefault();
+  keys.add(code);
+  if (e.repeat) return;
+  if (code === 'KeyH') document.getElementById('controls-overlay').classList.toggle('hidden');
+  if (!STATE.started) return;
+  SFX.init();
+
+  if (code === 'KeyM') {
+    if (STATE.modalOpen) closeTerminal();
+    else if (STATE.nearDock) openTerminal(STATE.nearDock);
+    else toast('Approach a Station (<450m) or land on an Outpost Pad to access terminal', 'var(--amber)');
+  }
+  if (STATE.modalOpen) return;
+
+  if ((code === 'F4' || code === 'BracketRight') && STATE.mode === 'FLIGHT') {
+    STATE.cameraView = STATE.cameraView === 'COCKPIT' ? 'CHASE' : 'COCKPIT';
+    STATE.chasePos = [...STATE.ship.pos]; STATE.chaseQuat = [...STATE.ship.quat];
+    SFX.beep(700, 0.06);
+    toast(`CAMERA: ${STATE.cameraView === 'CHASE' ? '3RD-PERSON CHASE' : '1ST-PERSON COCKPIT'}`);
+  }
+  if (code === 'KeyV' && STATE.mode === 'FLIGHT') {
+    STATE.ship.weaponMode = STATE.ship.weaponMode === 'COMBAT' ? 'MINING' : 'COMBAT';
+    SFX.beep(STATE.ship.weaponMode === 'MINING' ? 540 : 840, 0.08);
+    toast(`WEAPON GROUP: ${STATE.ship.weaponMode}`, STATE.ship.weaponMode === 'MINING' ? 'var(--amber)' : 'var(--cyan)');
+  }
+  if (code === 'KeyC' && STATE.mode === 'FLIGHT') {
+    STATE.ship.coupled = !STATE.ship.coupled; SFX.beep(STATE.ship.coupled ? 760 : 420, 0.09);
+    toast(`FLIGHT MODE: ${STATE.ship.coupled ? 'COUPLED' : 'DECOUPLED'}`);
+  }
+  if (code === 'KeyL' && STATE.mode === 'FLIGHT') {
+    STATE.ship.gearDown = !STATE.ship.gearDown; SFX.beep(520, 0.08);
+    toast(`LANDING GEAR: ${STATE.ship.gearDown ? 'DEPLOYED' : 'RETRACTED'}`);
+  }
+  if (code === 'KeyN' && STATE.mode === 'FLIGHT') {
+    STATE.ship.qtTargetIdx = (STATE.ship.qtTargetIdx + 1) % STATE.beacons.length;
+    STATE.ship.qtSpool = 0; SFX.beep(880, 0.06);
+    toast(`NAV BEACON: ${STATE.beacons[STATE.ship.qtTargetIdx].name}`);
+  }
+  if (code === 'KeyT' && STATE.mode === 'FLIGHT') cycleTarget();
+  if (code === 'Digit1') setPowerPreset([0.60, 0.20, 0.20], 'WEAPONS');
+  if (code === 'Digit2') setPowerPreset([0.20, 0.60, 0.20], 'THRUSTERS');
+  if (code === 'Digit3') setPowerPreset([0.20, 0.20, 0.60], 'SHIELDS');
+  if (code === 'Digit4') setPowerPreset([0.34, 0.33, 0.33], 'BALANCED');
+  if (code === 'KeyF') handleSeatInteriorEvaToggle();
+  if (code === 'KeyE' && STATE.mode === 'INTERIOR') {
+    if (STATE.interior.pos[0] < -0.35 && Math.abs(STATE.interior.pos[2] - 1.5) < 1.3) {
+      STATE.ship.reactorOverclock = 15.0; SFX.beep(980, 0.14);
+      toast('POWER PLANT OVERCLOCKED (+35% CAPACITOR REGEN FOR 15s)', 'var(--green)');
+    }
+  }
+  if (code === 'KeyG' && STATE.mode === 'FLIGHT') fireMissile();
+});
+window.addEventListener('keyup', e => keys.delete(e.code));
+
+function setPowerPreset(p, label) { STATE.ship.power = p; SFX.beep(640, 0.05); toast(`POWER PRIORITY: ${label}`); }
+
+function handleSeatInteriorEvaToggle() {
+  const s = STATE.ship;
+  if (STATE.mode === 'FLIGHT') {
+    if (s.qtActive) { toast('Cannot exit seat during Quantum Travel!', 'var(--red)'); return; }
+    STATE.mode = 'INTERIOR';
+    STATE.interior.pos = [0, 1.35, 0.4]; STATE.interior.yaw = Math.PI; STATE.interior.pitch = 0;
+    SFX.beep(540, 0.1);
+    toast('SHIP INTERIOR — [LMB] REPAIR MODULES, [F] RETURN OR EXIT AIRLOCK');
+  } else if (STATE.mode === 'INTERIOR') {
+    if (STATE.interior.pos[2] > 3.1) {
+      STATE.mode = 'EVA';
+      const back = Q.rotVec([0,0,1], s.quat), up = Q.rotVec([0,1,0], s.quat);
+      STATE.eva.pos = V3.add(s.pos, V3.add(V3.scale(back, 9.5), V3.scale(up, 1.2)));
+      STATE.eva.vel = [...s.vel]; STATE.eva.quat = [...s.quat];
+      SFX.impact(false);
+      toast('AIRLOCK CYCLED — EVA ACTIVE [LMB: MULTI-TOOL REPAIR, F: BOARD]');
+    } else {
+      STATE.mode = 'FLIGHT'; SFX.beep(780, 0.1);
+      toast('SEATED AT FLIGHT CONTROLS');
+    }
+  } else if (STATE.mode === 'EVA') {
+    const d = V3.dist(STATE.eva.pos, s.pos);
+    if (d < 24) {
+      STATE.mode = 'INTERIOR'; STATE.interior.pos = [0, 1.35, 3.8]; STATE.interior.yaw = 0;
+      SFX.impact(false); toast('BOARDED SHIP INTERIOR [F: SIT AT HELM]');
+    } else toast(`TOO FAR FROM SHIP AIRLOCK (${d.toFixed(0)}m / <24m)`, 'var(--amber)');
+  }
+}
+
+// ============================================================================
+// 8. COMBAT, MINING, SUBSYSTEMS, QUANTUM DRIVE & FLOATING ORIGIN
+// ============================================================================
+function getNearestPlanet(pos) {
+  let best = STATE.planets[0], bestAlt = 1e12;
+  STATE.planets.forEach(p => {
+    const alt = V3.dist(pos, p.center) - p.radius;
+    if (alt < bestAlt) { bestAlt = alt; best = p; }
+  });
+  return { planet: best, dist: bestAlt + best.radius };
+}
+
+function cycleTarget() {
+  const s = STATE.ship;
+  let best = -1, bestScore = 1e12;
+  STATE.enemies.forEach((e, idx) => {
+    const d = V3.dist(s.pos, e.pos);
+    if (d < bestScore && idx !== s.lockedId) { bestScore = d; best = idx; }
+  });
+  if (best === -1 && STATE.enemies.length > 0) best = 0;
+  s.lockedId = best; s.lockTimer = 0;
+  if (best >= 0) {
+    const e = STATE.enemies[best];
+    SFX.beep(920, 0.08);
+    toast(`TARGET LOCKED: ${e.name} | BOUNTY ${e.bounty} UEC`, 'var(--amber)');
+  } else toast('NO HOSTILE CONTACTS ON RADAR');
+}
+
+function solveLead(shooterPos, shooterVel, targetPos, targetVel, projSpeed) {
+  const P = V3.sub(targetPos, shooterPos), V = V3.sub(targetVel, shooterVel);
+  const a = V3.dot(V, V) - projSpeed*projSpeed, b = 2*V3.dot(P, V), c = V3.dot(P, P);
+  let t = V3.len(P) / projSpeed;
+  const disc = b*b - 4*a*c;
+  if (disc >= 0 && Math.abs(a) > 1e-4) {
+    const cand = [(-b - Math.sqrt(disc))/(2*a), (-b + Math.sqrt(disc))/(2*a)].filter(x => x > 0).sort((x,y)=>x-y);
+    if (cand.length > 0) t = cand[0];
+  }
+  return V3.add(targetPos, V3.scale(V, clamp(t, 0, 3.5)));
+}
+
+function fireRepeaters() {
+  const s = STATE.ship;
+  if (s.wepCap < 6 || s.fireTimer > 0) return;
+  s.wepCap -= 5.2; s.heat = clamp(s.heat + 2.0, 15, 100); s.fireTimer = 0.13;
+  const fwd = Q.rotVec([0,0,-1], s.quat), right = Q.rotVec([1,0,0], s.quat), up = Q.rotVec([0,1,0], s.quat);
+  const aimDir = V3.norm(V3.add(fwd, V3.add(V3.scale(right, mouse.nx*0.12), V3.scale(up, -mouse.ny*0.12))));
+  const dmg = 16 * (1 + (STATE.upgrades.wep - 1) * 0.25);
+  [-5.0, 5.0].forEach(side => {
+    STATE.bolts.push({
+      pos: V3.add(s.pos, V3.add(V3.scale(right, side), V3.scale(fwd, 1.5))),
+      vel: V3.add(s.vel, V3.scale(aimDir, 1400)),
+      dir: aimDir, friendly: true, life: 1.9, dmg, col: [0.25, 0.95, 1.0, 1.0]
+    });
+  });
+  SFX.laser(0.95 + Math.random()*0.1);
+}
+
+function stepMiningLaser(dt) {
+  const s = STATE.ship;
+  s.miningHit = null; s.miningAst = null;
+  if (s.weaponMode !== 'MINING' || !mouse.lmb || STATE.mode !== 'FLIGHT' || STATE.modalOpen || s.qtActive) return false;
+  if (s.wepCap < 2) return false;
+  s.wepCap = Math.max(0, s.wepCap - 8 * dt);
+
+  const fwd = Q.rotVec([0,0,-1], s.quat);
+  let bestT = 460, bestAst = null;
+  const checkTargets = list => list.forEach(a => {
+    if (!a.mineable || a.oreLeft <= 0) return;
+    const oc = V3.sub(a.pos, s.pos);
+    const t = V3.dot(oc, fwd);
+    if (t < 10 || t > bestT) return;
+    const d2 = V3.dot(oc, oc) - t*t;
+    if (d2 <= a.scale * a.scale * 1.3) { bestT = t; bestAst = a; }
+  });
+  checkTargets(STATE.asteroids);
+  checkTargets(STATE.surfaceDeposits.values());
+
+  if (bestAst) {
+    s.miningHit = V3.add(s.pos, V3.scale(fwd, bestT - bestAst.scale * 0.6));
+    s.miningAst = bestAst;
+    const rate = 1 + (STATE.upgrades.min - 1) * 0.4;
+    bestAst.temp = clamp(bestAst.temp + 22 * rate * dt, 0, 100);
+    if (bestAst.temp >= 38 && bestAst.temp <= 88) {
+      bestAst.oreLeft -= 0.75 * rate * dt;
+      if (Math.floor(bestAst.oreLeft + 0.75 * rate * dt) > Math.floor(bestAst.oreLeft)) {
+        if (totalCargo() < shipSpecs().cargoCap) {
+          STATE.cargo[bestAst.oreType]++;
+          SFX.beep(1040, 0.08);
+          const cname = COMMODITIES.find(c=>c.id===bestAst.oreType).name;
+          toast(`EXTRACTED +1 SCU ${cname.toUpperCase()}`, 'var(--green)');
+        } else toast('CARGO HOLD FULL — SELL OR UPGRADE SHIP', 'var(--amber)');
+      }
+    } else if (bestAst.temp > 96) {
+      // Overheated rock fractures!
+      spawnExplosion(bestAst.pos, 18, [1.0, 0.55, 0.2, 1]);
+      SFX.boom([0,0,-bestT]);
+      bestAst.oreLeft = 0; bestAst.mineable = false;
+      toast('ASTEROID FRACTURED FROM OVERHEAT!', 'var(--red)');
+    }
+  } else {
+    s.miningHit = V3.add(s.pos, V3.scale(fwd, 320));
+  }
+  return true;
+}
+
+function fireMissile() {
+  const s = STATE.ship;
+  if (STATE.mode !== 'FLIGHT' || STATE.modalOpen) return;
+  if (s.missiles <= 0) { toast('NO MISSILES REMAINING', 'var(--red)'); return; }
+  if (s.lockedId < 0 || !STATE.enemies[s.lockedId]) { toast('LOCK A TARGET [T] FIRST', 'var(--amber)'); return; }
+  if (s.lockTimer < 0.8) { toast('MISSILE LOCKING... HOLD AIM', 'var(--amber)'); return; }
+  s.missiles--;
+  const fwd = Q.rotVec([0,0,-1], s.quat);
+  STATE.missiles.push({
+    pos: V3.add(s.pos, V3.scale(fwd, 4)), vel: V3.add(s.vel, V3.scale(fwd, 180)),
+    targetId: STATE.enemies[s.lockedId].id, life: 8.0
+  });
+  SFX.laser(0.45);
+  toast(`MISSILE AWAY (${s.missiles} LEFT)`, 'var(--cyan)');
+}
+
+function spawnExplosion(pos, count=18, col=[1.0,0.55,0.15,1.0]) {
+  for (let i = 0; i < count; i++) {
+    const dir = V3.norm([Math.random()-0.5, Math.random()-0.5, Math.random()-0.5]);
+    STATE.particles.push({
+      pos: [...pos], vel: V3.scale(dir, 25 + Math.random()*130),
+      life: 0.7 + Math.random()*0.8, maxLife: 1.5, scale: 2.5 + Math.random()*5, col
+    });
+  }
+}
+
+function rebaseFloatingOrigin() {
+  const ref = STATE.mode === 'EVA' ? STATE.eva.pos : STATE.ship.pos;
+  if (V3.len(ref) < 8000) return;
+  const shift = [...ref];
+  const sub = p => { p[0]-=shift[0]; p[1]-=shift[1]; p[2]-=shift[2]; };
+  sub(STATE.ship.pos); sub(STATE.eva.pos); sub(STATE.chasePos);
+  sub(STATE.stationPos); sub(STATE.ringStationPos);
+  STATE.planets.forEach(p => sub(p.center));
+  STATE.outposts.forEach(o => sub(o.pos));
+  STATE.beacons.forEach(b => sub(b.pos));
+  STATE.asteroids.forEach(a => sub(a.pos));
+  STATE.enemies.forEach(e => sub(e.pos));
+  STATE.bolts.forEach(b => sub(b.pos));
+  STATE.missiles.forEach(m => sub(m.pos));
+  STATE.particles.forEach(p => sub(p.pos));
+  STATE.worldOffset[0] += shift[0]; STATE.worldOffset[1] += shift[1]; STATE.worldOffset[2] += shift[2];
+  STATE.originRebases++;
+}
+
+function stepPhysics(dt) {
+  const s = STATE.ship;
+  const specs = shipSpecs();
+  s.maxHull = specs.maxHull; s.maxShield = specs.maxShield;
+  STATE.time += dt;
+  STATE.damageFlash = Math.max(0, STATE.damageFlash - dt * 2.2);
+  s.fireTimer = Math.max(0, s.fireTimer - dt);
+  if (s.reactorOverclock > 0) s.reactorOverclock = Math.max(0, s.reactorOverclock - dt);
+  for (let i = STATE.hitIndicators.length - 1; i >= 0; i--) {
+    STATE.hitIndicators[i].life -= dt;
+    if (STATE.hitIndicators[i].life <= 0) STATE.hitIndicators.splice(i, 1);
+  }
+  STATE.asteroids.forEach(a => { if (a.temp > 0 && a !== s.miningAst) a.temp = Math.max(0, a.temp - 12 * dt); });
+
+  // Subsystem efficiency factors & capacitor regeneration
+  const pwrEff = 0.4 + 0.6 * (s.subsystems.power / 100);
+  const shdEff = 0.4 + 0.6 * (s.subsystems.shield / 100);
+  const qtEff  = 0.45 + 0.55 * (s.subsystems.qt / 100);
+  const oc = s.reactorOverclock > 0 ? 1.35 : 1.0;
+
+  s.wepCap = clamp(s.wepCap + (14 + s.power[0]*38) * (1+(STATE.upgrades.wep-1)*0.25) * pwrEff * oc * dt, 0, 100);
+  s.boostCap = clamp(s.boostCap + (10 + s.power[1]*34) * pwrEff * oc * dt, 0, 100);
+  s.heat = clamp(s.heat - 11 * dt, 16, 100);
+  if (s.shieldDelay > 0) s.shieldDelay -= dt;
+  else {
+    const sReg = (4 + s.power[2]*18) * (1+(STATE.upgrades.shd-1)*0.25) * shdEff * oc * dt;
+    for (let i = 0; i < 4; i++) s.shields[i] = clamp(s.shields[i] + sReg, 0, s.maxShield);
+  }
+
+  // Nearest Planet Gravity & Atmosphere
+  const { planet: nearPl, dist: pDist } = getNearestPlanet(s.pos);
+  const pVec = V3.sub(s.pos, nearPl.center);
+  const pNorm = V3.scale(pVec, 1 / (pDist || 1));
+  const surfH = getPlanetHeight(nearPl, pNorm[0], pNorm[1], pNorm[2]);
+  const altitude = pDist - (nearPl.radius + surfH);
+  const atmoMix = clamp(1.0 - altitude / (nearPl.atmoRadius - nearPl.radius), 0, 1);
+  const weatherMix = nearPl.weatherAlt > 0 ? clamp(1.0 - altitude / nearPl.weatherAlt, 0, 1) : 0;
+
+  let thrustMag = 0, boosting = false;
+  if (STATE.mode === 'FLIGHT' && !STATE.modalOpen) {
+    const damp = Math.exp((s.coupled ? -6.5 : -1.8) * dt);
+    if (document.pointerLockElement === glCanvas || mouse.dragging) {
+      s.angVel[1] = clamp(s.angVel[1]*damp - mouse.dx*0.012, -2.6, 2.6);
+      s.angVel[0] = clamp(s.angVel[0]*damp - mouse.dy*0.012, -2.6, 2.6);
+      mouse.dx = 0; mouse.dy = 0;
+    } else {
+      s.angVel[1] = lerp(s.angVel[1], Math.abs(mouse.nx)>0.08 ? -mouse.nx*1.45 : 0, 1 - Math.exp(-7*dt));
+      s.angVel[0] = lerp(s.angVel[0], Math.abs(mouse.ny)>0.08 ? -mouse.ny*1.45 : 0, 1 - Math.exp(-7*dt));
+    }
+    const rollTgt = ((keys.has('KeyQ')?1:0) - (keys.has('KeyE')?1:0)) * 2.1;
+    s.angVel[2] = lerp(s.angVel[2], rollTgt, 1 - Math.exp((s.coupled ? -8 : -2.5)*dt));
+
+    s.quat = Q.norm(Q.mul(s.quat, Q.mul(Q.axisAngle([0,1,0], s.angVel[1]*dt), Q.mul(Q.axisAngle([1,0,0], s.angVel[0]*dt), Q.axisAngle([0,0,-1], -s.angVel[2]*dt)))));
+
+    const fwd = Q.rotVec([0,0,-1], s.quat), right = Q.rotVec([1,0,0], s.quat), up = Q.rotVec([0,1,0], s.quat);
+    const bcn = STATE.beacons[s.qtTargetIdx];
+    const toBcn = V3.sub(bcn.pos, s.pos);
+    const bcnDist = V3.len(toBcn);
+    const aligned = V3.dot(fwd, V3.scale(toBcn, 1/(bcnDist||1))) > 0.985;
+
+    if (keys.has('KeyB') && !s.qtActive && bcnDist > bcn.dropDist + 600) {
+      if (aligned) {
+        s.qtSpool = clamp(s.qtSpool + dt * 0.65 * qtEff, 0, 1);
+        if (s.qtSpool >= 1.0) {
+          s.qtActive = true; s.qtSpool = 0; s.landed = false;
+          SFX.beep(1100, 0.22, 0.2);
+          toast(`QUANTUM DRIVE ENGAGED -> ${bcn.name}`, 'var(--cyan)');
+        }
+      } else s.qtSpool = Math.max(0, s.qtSpool - dt);
+    } else if (!keys.has('KeyB')) s.qtSpool = Math.max(0, s.qtSpool - dt * 1.4);
+
+    if (s.qtActive) {
+      const dir = V3.scale(toBcn, 1/(bcnDist||1));
+      s.vel = V3.scale(dir, clamp(bcnDist * 0.85, 5000, 65000));
+      s.pos = V3.add(s.pos, V3.scale(s.vel, dt));
+      thrustMag = 1.0; boosting = true;
+      if (bcnDist <= bcn.dropDist) {
+        s.qtActive = false; s.vel = V3.scale(dir, 140); SFX.boom();
+        toast(`QUANTUM EXIT: ${bcn.name}`, 'var(--green)');
+      }
+    } else {
+      const fIn = (keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0);
+      const rIn = (keys.has('KeyD')?1:0)-(keys.has('KeyA')?1:0);
+      const uIn = (keys.has('Space')?1:0)-((keys.has('KeyX')||keys.has('KeyZ'))?1:0);
+      boosting = keys.has('ShiftLeft') && s.boostCap > 2 && (fIn !== 0 || rIn !== 0 || uIn !== 0);
+      if (boosting) { s.boostCap = Math.max(0, s.boostCap - 24*dt); s.heat = clamp(s.heat + 12*dt, 16, 100); }
+      const accel = (boosting ? specs.accel * 2.1 : specs.accel) * (0.85 + s.power[1]*0.45);
+      if (fIn || rIn || uIn) {
+        s.landed = false;
+        s.vel = V3.add(s.vel, V3.add(V3.scale(fwd, fIn*accel*dt), V3.add(V3.scale(right, rIn*accel*0.7*dt), V3.scale(up, uIn*accel*0.7*dt))));
+        thrustMag = 0.85;
+      }
+      if (s.coupled && !s.landed) {
+        const vf = V3.dot(s.vel, fwd), vr = V3.dot(s.vel, right), vu = V3.dot(s.vel, up);
+        let dV = [0,0,0];
+        if (!fIn) dV = V3.add(dV, V3.scale(fwd, -vf * Math.min(1, 2.2*dt)));
+        if (!rIn) dV = V3.add(dV, V3.scale(right, -vr * Math.min(1, 2.6*dt)));
+        if (!uIn) dV = V3.add(dV, V3.scale(up, -vu * Math.min(1, 2.6*dt)));
+        s.vel = V3.add(s.vel, dV);
+      }
+      if (pDist < nearPl.atmoRadius + 6000) {
+        const g = nearPl.gravity * Math.pow(nearPl.radius / Math.max(nearPl.radius, pDist), 2);
+        s.vel = V3.sub(s.vel, V3.scale(pNorm, g * dt));
+        if (atmoMix > 0.01) s.vel = V3.scale(s.vel, Math.exp(-0.18 * atmoMix * dt));
+      }
+      const maxS = boosting ? specs.maxSpd * 1.85 : specs.maxSpd;
+      const spd = V3.len(s.vel);
+      if (spd > maxS) s.vel = V3.scale(s.vel, maxS / spd);
+      s.pos = V3.add(s.pos, V3.scale(s.vel, dt));
+
+      if (s.weaponMode === 'COMBAT' && mouse.lmb) fireRepeaters();
+    }
+  } else if (STATE.mode === 'INTERIOR') {
+    const iv = STATE.interior;
+    if (document.pointerLockElement === glCanvas || mouse.dragging) {
+      iv.yaw -= mouse.dx * 0.0025; iv.pitch = clamp(iv.pitch - mouse.dy * 0.0025, -1.2, 1.2);
+      mouse.dx = 0; mouse.dy = 0;
+    }
+    const f = (keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0), r = (keys.has('KeyD')?1:0)-(keys.has('KeyA')?1:0);
+    const sinY = Math.sin(iv.yaw), cosY = Math.cos(iv.yaw);
+    iv.pos[0] = clamp(iv.pos[0] + (r*cosY - f*sinY)*2.8*dt, -1.0, 1.0);
+    iv.pos[2] = clamp(iv.pos[2] + (-r*sinY - f*cosY)*2.8*dt, -0.6, 4.1);
+
+    // Handheld Multi-Tool repair inside Ship Interior!
+    iv.repairingSub = null; iv.beamEnd = null;
+    const subTargets = [
+      { key:'power',  p:[-1.02, 1.0, 1.5] },
+      { key:'shield', p:[ 1.02, 1.0, 3.6] },
+      { key:'qt',     p:[-1.02, 1.0, 3.6] }
+    ];
+    let nearestSub = null, minD = 1.9;
+    subTargets.forEach(st => {
+      const d = Math.hypot(iv.pos[0] - st.p[0], iv.pos[2] - st.p[2]);
+      if (d < minD) { minD = d; nearestSub = st; }
+    });
+    iv.nearestSub = nearestSub ? nearestSub.key : null;
+    if (mouse.lmb && nearestSub) {
+      iv.repairingSub = nearestSub.key; iv.beamEnd = nearestSub.p;
+      s.subsystems[nearestSub.key] = Math.min(100, s.subsystems[nearestSub.key] + 22 * dt);
+    }
+  } else if (STATE.mode === 'EVA') {
+    const e = STATE.eva;
+    if (document.pointerLockElement === glCanvas || mouse.dragging) {
+      e.quat = Q.norm(Q.mul(e.quat, Q.mul(Q.axisAngle([0,1,0], -mouse.dx*0.0028), Q.axisAngle([1,0,0], -mouse.dy*0.0028))));
+      mouse.dx = 0; mouse.dy = 0;
+    }
+    const roll = ((keys.has('KeyQ')?1:0)-(keys.has('KeyE')?1:0))*2.0*dt;
+    if (roll) e.quat = Q.norm(Q.mul(e.quat, Q.axisAngle([0,0,-1], -roll)));
+    const fwd = Q.rotVec([0,0,-1], e.quat), right = Q.rotVec([1,0,0], e.quat), up = Q.rotVec([0,1,0], e.quat);
+    const f = (keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0), r = (keys.has('KeyD')?1:0)-(keys.has('KeyA')?1:0), u = (keys.has('Space')?1:0)-((keys.has('KeyX')||keys.has('KeyZ'))?1:0);
+    const acc = keys.has('ShiftLeft') ? 26 : 12;
+    e.vel = V3.scale(V3.add(e.vel, V3.scale(V3.add(V3.scale(fwd,f), V3.add(V3.scale(right,r), V3.scale(up,u))), acc*dt)), Math.exp(-1.8*dt));
+    e.pos = V3.add(e.pos, V3.scale(e.vel, dt));
+
+    const { planet: ePl, dist: epD } = getNearestPlanet(e.pos);
+    const epN = V3.scale(V3.sub(e.pos, ePl.center), 1/(epD||1));
+    const minR = ePl.radius + getPlanetHeight(ePl, epN[0], epN[1], epN[2]) + 1.8;
+    if (epD < minR) { e.pos = V3.add(ePl.center, V3.scale(epN, minR)); e.vel = V3.scale(e.vel, 0.5); }
+
+    e.repairing = false; e.beamEnd = null;
+    if (mouse.lmb && V3.dist(e.pos, s.pos) < 28) {
+      e.repairing = true; e.beamEnd = [...s.pos];
+      s.hull = Math.min(s.maxHull, s.hull + 14 * dt);
+    }
+  }
+
+  s.thrustVis = lerp(s.thrustVis, thrustMag, 1 - Math.exp(-10*dt));
+  s.boostVis = boosting;
+  const miningActive = stepMiningLaser(dt);
+
+  // Smooth Chase Camera Update
+  const fwd = Q.rotVec([0,0,-1], s.quat), up = Q.rotVec([0,1,0], s.quat);
+  const tgtChase = V3.add(s.pos, V3.add(V3.scale(fwd, -19), V3.scale(up, 5.2)));
+  STATE.chasePos = [lerp(STATE.chasePos[0], tgtChase[0], 1-Math.exp(-12*dt)), lerp(STATE.chasePos[1], tgtChase[1], 1-Math.exp(-12*dt)), lerp(STATE.chasePos[2], tgtChase[2], 1-Math.exp(-12*dt))];
+  STATE.chaseQuat = Q.slerp(STATE.chaseQuat, s.quat, 1 - Math.exp(-10*dt));
+
+  // Planet Surface & Pad Collision
+  if (!nearPl.gasGiant) {
+    let nearPad = false;
+    STATE.outposts.forEach(o => { if (V3.dist(s.pos, o.pos) < 42) nearPad = true; });
+    const minShipR = nearPl.radius + surfH + (nearPad ? 2.8 : 1.8);
+    if (pDist <= minShipR) {
+      const impactSpd = -V3.dot(s.vel, pNorm);
+      s.pos = V3.add(nearPl.center, V3.scale(pNorm, minShipR));
+      if (impactSpd > 26 && !s.gearDown) applyPlayerDamage((impactSpd - 20) * 0.9, false, s.pos);
+      else if (impactSpd > 0) s.landed = true;
+      const radial = V3.dot(s.vel, pNorm);
+      if (radial < 0) s.vel = V3.sub(s.vel, V3.scale(pNorm, radial));
+      if (s.landed) s.vel = V3.scale(s.vel, Math.exp(-6 * dt));
+    }
+  }
+
+  // Docking / Outpost Proximity & Surface Salvage Collection
+  STATE.nearDock = null;
+  if (V3.dist(s.pos, STATE.stationPos) < 450) STATE.nearDock = 'AETHER';
+  else if (V3.dist(s.pos, STATE.ringStationPos) < 520) STATE.nearDock = 'AURELIA';
+  else {
+    STATE.outposts.forEach(o => {
+      if (V3.dist(s.pos, o.pos) < 72 && V3.len(s.vel) < 24) {
+        if (o.kind === 'wreck' && !STATE.salvagedCells.has(o.id)) {
+          STATE.salvagedCells.add(o.id); STATE.uec += 1200; SFX.beep(1080, 0.14);
+          toast('KESTREL WRECK DATA RECOVERED: +1,200 UEC', 'var(--green)');
+        } else if (o.kind !== 'wreck') STATE.nearDock = o.id;
+      }
+    });
+  }
+  const collectRef = STATE.mode === 'EVA' ? STATE.eva.pos : s.pos;
+  STATE.activeSalvage.forEach(sv => {
+    if (!STATE.salvagedCells.has(sv.cellKey) && V3.dist(collectRef, sv.pos) < 45) {
+      STATE.salvagedCells.add(sv.cellKey); STATE.uec += 450;
+      if (totalCargo() < shipSpecs().cargoCap) STATE.cargo.lar++;
+      SFX.beep(1120, 0.12);
+      toast('PLANETARY SALVAGE POD RECOVERED: +450 UEC & +1 SCU LARANITE', 'var(--green)');
+    }
+  });
+
+  if (s.lockedId >= 0 && STATE.enemies[s.lockedId]) {
+    const e = STATE.enemies[s.lockedId];
+    const toE = V3.norm(V3.sub(e.pos, s.pos));
+    if (V3.dot(fwd, toE) > 0.92 && V3.dist(s.pos, e.pos) < 4200) s.lockTimer = Math.min(1, s.lockTimer + dt*0.9);
+    else s.lockTimer = Math.max(0, s.lockTimer - dt*0.6);
+  } else { s.lockedId = -1; s.lockTimer = 0; }
+
+  stepEnemies(dt); stepProjectiles(dt); stepParticles(dt);
+  const cam = getCameraState();
+  SFX.syncListener(cam.quat);
+  SFX.updateContinuous(thrustMag, boosting, s.qtSpool, s.qtActive, STATE.eva.repairing || !!STATE.interior.repairingSub || miningActive);
+  rebaseFloatingOrigin();
+
+  const entryHeat = clamp(atmoMix * smoothstep(120, 390, V3.len(s.vel)), 0, 1);
+  return { atmoMix, atmoCol: nearPl.atmoCol, entryHeat, weatherMix, nearPl, alt: altitude };
+}
+
+function applyPlayerDamage(dmg, shielded=true, hitWorldPos=null) {
+  const s = STATE.ship;
+  s.shieldDelay = 3.2; STATE.damageFlash = 0.85;
+  const cam = getCameraState();
+  let qIdx = 0, relPos = null;
+  if (hitWorldPos) {
+    relPos = transformPoint(Q.toMat4(Q.conj(cam.quat)), V3.sub(hitWorldPos, cam.pos));
+    const localHit = Q.rotVec(V3.norm(V3.sub(hitWorldPos, s.pos)), Q.conj(s.quat));
+    if (Math.abs(localHit[2]) >= Math.abs(localHit[0])) qIdx = localHit[2] < 0 ? 0 : 1; // Front -Z / Rear +Z
+    else qIdx = localHit[0] < 0 ? 2 : 3; // Left -X / Right +X
+    STATE.hitIndicators.push({ ang: Math.atan2(localHit[0], -localHit[2]), life: 1.1 });
+  }
+  if (shielded && s.shields[qIdx] > 0) {
+    const abs = Math.min(s.shields[qIdx], dmg);
+    s.shields[qIdx] -= abs; dmg -= abs;
+    SFX.impact(true, relPos);
+  } else SFX.impact(false, relPos);
+
+  if (dmg > 0) {
+    s.hull = Math.max(0, s.hull - dmg);
+    const keysSub = ['power', 'shield', 'qt'];
+    const sub = keysSub[(Math.random()*3)|0];
+    s.subsystems[sub] = Math.max(15, s.subsystems[sub] - dmg * 0.45);
+    if (s.hull <= 0) {
+      toast('HULL BREACHED — EMERGENCY RECOVERY TO AETHER STATION', 'var(--red)');
+      SFX.boom();
+      s.hull = s.maxHull; s.shields = [s.maxShield,s.maxShield,s.maxShield,s.maxShield];
+      s.subsystems = { power:100, shield:100, qt:100 };
+      s.pos = V3.add(STATE.stationPos, [0, 45, 290]); s.vel = [0,0,0]; s.qtActive = false;
+      STATE.mode = 'FLIGHT';
+    }
+  }
+}
+
+function stepEnemies(dt) {
+  const s = STATE.ship, cam = getCameraState();
+  for (let i = STATE.enemies.length - 1; i >= 0; i--) {
+    const e = STATE.enemies[i];
+    const toP = V3.sub(s.pos, e.pos), d = V3.len(toP);
+    if (d < 5000) {
+      const desired = d > 420 ? V3.norm(toP) : V3.norm(V3.cross(toP, [0,1,0]));
+      const fwd = Q.rotVec([0,0,-1], e.quat), axis = V3.cross(fwd, desired), axLen = V3.len(axis);
+      if (axLen > 0.001) e.quat = Q.norm(Q.mul(Q.axisAngle(V3.scale(axis, 1/axLen), Math.min(axLen, 1.8*dt)), e.quat));
+      const newFwd = Q.rotVec([0,0,-1], e.quat);
+      e.vel = V3.scale(newFwd, d > 250 ? 115 : 75);
+      e.pos = V3.add(e.pos, V3.scale(e.vel, dt));
+
+      e.fireCd -= dt;
+      if (e.fireCd <= 0 && d < 2200 && V3.dot(newFwd, V3.norm(toP)) > 0.85) {
+        e.fireCd = 0.65 + Math.random()*0.6;
+        const lead = solveLead(e.pos, e.vel, s.pos, s.vel, 1100);
+        const dir = V3.norm(V3.sub(lead, e.pos));
+        STATE.bolts.push({ pos:[...e.pos], vel:V3.add(e.vel, V3.scale(dir,1100)), dir, friendly:false, life:2.2, dmg:7.5, col:[1,0.25,0.2,1] });
+        if (d < 1600) SFX.laser(0.68, transformPoint(Q.toMat4(Q.conj(cam.quat)), V3.sub(e.pos, cam.pos)));
+      }
+    }
+    e.shield = Math.min(100, e.shield + 4*dt);
+  }
+}
+
+function stepProjectiles(dt) {
+  const s = STATE.ship, cam = getCameraState();
+  for (let i = STATE.bolts.length - 1; i >= 0; i--) {
+    const b = STATE.bolts[i];
+    b.pos = V3.add(b.pos, V3.scale(b.vel, dt)); b.life -= dt;
+    let hit = false;
+    if (b.friendly) {
+      for (let j = STATE.enemies.length - 1; j >= 0; j--) {
+        const e = STATE.enemies[j];
+        if (V3.dist(b.pos, e.pos) < 16) {
+          hit = true;
+          let dmg = b.dmg || 16;
+          if (e.shield > 0) { const a = Math.min(e.shield, dmg); e.shield -= a; dmg -= a; }
+          e.hull -= dmg;
+          spawnExplosion(b.pos, 5, [0.3,0.9,1.0,1]);
+          SFX.impact(e.shield > 0, transformPoint(Q.toMat4(Q.conj(cam.quat)), V3.sub(b.pos, cam.pos)));
+          if (e.hull <= 0) destroyEnemy(j);
+          break;
+        }
+      }
+    } else if (V3.dist(b.pos, s.pos) < 12) {
+      hit = true; applyPlayerDamage(b.dmg || 7.5, true, b.pos);
+    }
+    if (hit || b.life <= 0) STATE.bolts.splice(i, 1);
+  }
+
+  for (let i = STATE.missiles.length - 1; i >= 0; i--) {
+    const m = STATE.missiles[i]; m.life -= dt;
+    const tgt = STATE.enemies.find(e => e.id === m.targetId);
+    if (tgt) {
+      const dir = V3.norm(V3.sub(tgt.pos, m.pos));
+      const spd = Math.min(540, V3.len(m.vel) + 220*dt);
+      m.vel = V3.scale(V3.norm(V3.add(V3.norm(m.vel), V3.scale(dir, 4.5*dt))), spd);
+      if (V3.dist(m.pos, tgt.pos) < 18) {
+        m.life = 0; spawnExplosion(m.pos, 16, [1,0.65,0.2,1]);
+        SFX.boom(transformPoint(Q.toMat4(Q.conj(cam.quat)), V3.sub(m.pos, cam.pos)));
+        tgt.shield = 0; tgt.hull -= 80;
+        if (tgt.hull <= 0) destroyEnemy(STATE.enemies.indexOf(tgt));
+      }
+    }
+    m.pos = V3.add(m.pos, V3.scale(m.vel, dt));
+    if (m.life <= 0) STATE.missiles.splice(i, 1);
+  }
+}
+
+function destroyEnemy(idx) {
+  if (idx < 0) return;
+  const e = STATE.enemies[idx], cam = getCameraState();
+  spawnExplosion(e.pos, 26, [1,0.5,0.15,1]);
+  SFX.boom(transformPoint(Q.toMat4(Q.conj(cam.quat)), V3.sub(e.pos, cam.pos)));
+  STATE.uec += e.bounty;
+  toast(`TARGET DESTROYED: +${e.bounty} UEC BOUNTY`, 'var(--green)');
+  if (STATE.activeBounty.active) {
+    STATE.activeBounty.kills++;
+    if (STATE.activeBounty.kills >= STATE.activeBounty.goal) {
+      STATE.uec += STATE.activeBounty.reward; STATE.activeBounty.active = false;
+      toast(`CONTRACT COMPLETE! +${STATE.activeBounty.reward} UEC BONUS`, 'var(--green)');
+    }
+  }
+  if (STATE.ship.lockedId === idx) STATE.ship.lockedId = -1;
+  else if (STATE.ship.lockedId > idx) STATE.ship.lockedId--;
+  STATE.enemies.splice(idx, 1);
+  if (STATE.enemies.length < 2) spawnEnemiesAt(STATE.beacons[STATE.beacons.length - 3].pos, 2, 'CRIMSON RAIDER');
+}
+
+function stepParticles(dt) {
+  for (let i = STATE.particles.length - 1; i >= 0; i--) {
+    const p = STATE.particles[i];
+    p.pos = V3.add(p.pos, V3.scale(p.vel, dt)); p.life -= dt;
+    if (p.life <= 0) STATE.particles.splice(i, 1);
+  }
+}
+
+// ============================================================================
+// 9. TERMINAL: COMMODITY TRADING, SHIPYARD & COMPONENT UPGRADES
+// ============================================================================
+function totalCargo() { return Object.values(STATE.cargo).reduce((a,b) => a+b, 0); }
+
+function openTerminal(loc) {
+  STATE.modalOpen = true; document.exitPointerLock?.();
+  document.getElementById('terminal-modal').style.display = 'flex';
+  const titles = {
+    AETHER: 'AETHER ORBITAL STATION // TRADE & SHIPYARD',
+    AURELIA: 'AURELIA RING HUB // TRADE & REFINERY',
+    ARCADIA: 'ARCADIA MINING OUTPOST (VESPERA)',
+    CRYON: 'CRYON ICE RELAY (CRYON MOON)'
+  };
+  document.getElementById('term-title').textContent = titles[loc] || loc;
+  renderTerminal(loc);
+}
+function closeTerminal() { STATE.modalOpen = false; document.getElementById('terminal-modal').style.display = 'none'; }
+
+document.getElementById('tab-trade').onclick = () => {
+  document.getElementById('pane-trade').style.display = 'block';
+  document.getElementById('pane-fleet').style.display = 'none';
+  document.getElementById('tab-trade').classList.add('active');
+  document.getElementById('tab-fleet').classList.remove('active');
+};
+document.getElementById('tab-fleet').onclick = () => {
+  document.getElementById('pane-trade').style.display = 'none';
+  document.getElementById('pane-fleet').style.display = 'block';
+  document.getElementById('tab-fleet').classList.add('active');
+  document.getElementById('tab-trade').classList.remove('active');
+};
+
+function renderTerminal(loc) {
+  const key = loc === 'ARCADIA' ? 'arcadia' : (loc === 'CRYON' ? 'cryon' : 'aether');
+  const cap = shipSpecs().cargoCap;
+  document.getElementById('term-meta').textContent =
+    `CREDITS: ${STATE.uec.toLocaleString()} UEC  |  SHIP: ${SHIPS[STATE.ship.classId].name}  |  CARGO: ${totalCargo()}/${cap} SCU  |  HULL: ${STATE.ship.hull|0}%`;
+
+  const tbody = document.getElementById('term-tbody'); tbody.innerHTML = '';
+  COMMODITIES.forEach(c => {
+    const buyP = c[key], sellP = Math.max(10, (c[key]*0.92)|0), held = STATE.cargo[c.id];
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${c.name}</td><td class="amber">${buyP} UEC</td><td class="green">${sellP} UEC</td><td>${held} SCU</td>
+      <td><button class="btn" data-buy="${c.id}">BUY 1</button> <button class="btn" data-sell="${c.id}">SELL ALL</button></td>`;
+    tbody.appendChild(tr);
+  });
+  tbody.querySelectorAll('[data-buy]').forEach(btn => btn.onclick = () => {
+    const c = COMMODITIES.find(x=>x.id===btn.dataset.buy), p = c[key];
+    if (totalCargo() >= cap) { toast('CARGO HOLD FULL', 'var(--red)'); return; }
+    if (STATE.uec < p) { toast('INSUFFICIENT UEC', 'var(--red)'); return; }
+    STATE.uec -= p; STATE.cargo[c.id]++; SFX.beep(780, 0.06); renderTerminal(loc);
+  });
+  tbody.querySelectorAll('[data-sell]').forEach(btn => btn.onclick = () => {
+    const c = COMMODITIES.find(x=>x.id===btn.dataset.sell), held = STATE.cargo[c.id];
+    if (!held) return;
+    const gain = held * Math.max(10, (c[key]*0.92)|0);
+    STATE.uec += gain; STATE.cargo[c.id] = 0; SFX.beep(980, 0.08);
+    toast(`SOLD ${held} SCU ${c.name} FOR +${gain} UEC`, 'var(--green)'); renderTerminal(loc);
+  });
+
+  // Fleet & Upgrades Table
+  const ft = document.getElementById('fleet-tbody'); ft.innerHTML = '';
+  Object.values(SHIPS).forEach(sh => {
+    const owned = STATE.ownedShips[sh.id], active = STATE.ship.classId === sh.id;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><b>${sh.name}</b></td><td>${sh.desc}</td><td class="amber">${owned ? 'OWNED' : sh.cost+' UEC'}</td>
+      <td><button class="btn" data-ship="${sh.id}" ${active?'disabled':''}>${active ? 'ACTIVE' : (owned ? 'DEPLOY' : 'PURCHASE')}</button></td>`;
+    ft.appendChild(tr);
+  });
+  UPGRADES.forEach(up => {
+    const lvl = STATE.upgrades[up.key], max = lvl >= 3, cost = max ? 0 : up.cost[lvl-1];
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${up.name} (Mk.${lvl})</td><td>${up.effect}</td><td class="amber">${max?'MAXED':cost+' UEC'}</td>
+      <td><button class="btn" data-upg="${up.key}" ${max?'disabled':''}>${max?'MAX':'UPGRADE MK.'+(lvl+1)}</button></td>`;
+    ft.appendChild(tr);
+  });
+
+  ft.querySelectorAll('[data-ship]').forEach(btn => btn.onclick = () => {
+    const sh = SHIPS[btn.dataset.ship];
+    if (!STATE.ownedShips[sh.id]) {
+      if (STATE.uec < sh.cost) { toast('INSUFFICIENT UEC', 'var(--red)'); return; }
+      STATE.uec -= sh.cost; STATE.ownedShips[sh.id] = true;
+    }
+    if (totalCargo() > sh.cargoCap) { toast(`SELL CARGO FIRST (${totalCargo()} > ${sh.cargoCap} SCU)`, 'var(--red)'); return; }
+    STATE.ship.classId = sh.id;
+    const sp = shipSpecs();
+    STATE.ship.hull = sp.maxHull; STATE.ship.shields = [sp.maxShield,sp.maxShield,sp.maxShield,sp.maxShield];
+    STATE.ship.missiles = sp.maxMissiles;
+    SFX.beep(980, 0.12); toast(`DEPLOYED: ${sh.name}`, 'var(--green)'); renderTerminal(loc);
+  });
+  ft.querySelectorAll('[data-upg]').forEach(btn => btn.onclick = () => {
+    const up = UPGRADES.find(u=>u.key===btn.dataset.upg), lvl = STATE.upgrades[up.key];
+    if (lvl >= 3) return;
+    const cost = up.cost[lvl-1];
+    if (STATE.uec < cost) { toast('INSUFFICIENT UEC', 'var(--red)'); return; }
+    STATE.uec -= cost; STATE.upgrades[up.key]++;
+    SFX.beep(1050, 0.1); toast(`UPGRADED ${up.name} TO MK.${STATE.upgrades[up.key]}`, 'var(--green)');
+    renderTerminal(loc);
+  });
+}
+
+document.getElementById('btn-term-close').onclick = closeTerminal;
+document.getElementById('btn-repair').onclick = () => {
+  const s = STATE.ship;
+  if (s.hull >= s.maxHull && s.subsystems.power>=100 && s.subsystems.shield>=100 && s.subsystems.qt>=100) { toast('ALL SYSTEMS AT 100%'); return; }
+  if (STATE.uec < 150) { toast('NEED 150 UEC', 'var(--red)'); return; }
+  STATE.uec -= 150; s.hull = s.maxHull; s.subsystems = { power:100, shield:100, qt:100 };
+  SFX.beep(880, 0.1); renderTerminal(STATE.nearDock || 'AETHER');
+};
+document.getElementById('btn-rearm').onclick = () => {
+  const mx = shipSpecs().maxMissiles;
+  if (STATE.ship.missiles >= mx) { toast('MISSILES FULL'); return; }
+  if (STATE.uec < 120) { toast('NEED 120 UEC', 'var(--red)'); return; }
+  STATE.uec -= 120; STATE.ship.missiles = mx; SFX.beep(880, 0.1); renderTerminal(STATE.nearDock || 'AETHER');
+};
+document.getElementById('btn-bounty').onclick = () => {
+  STATE.activeBounty = { active: true, kills: 0, goal: 2, reward: 2400 };
+  if (STATE.enemies.length < 2) spawnEnemiesAt(STATE.beacons[3].pos, 2, 'KESTREL PIRATE');
+  SFX.beep(960, 0.12); toast('CONTRACT ACCEPTED: ELIMINATE 2 RAIDERS (+2,400 UEC)', 'var(--amber)'); closeTerminal();
+};
+
+// ============================================================================
+// 10. WEBGL2 MULTI-PASS RENDERER
+// ============================================================================
+const SUN_DIR = V3.norm([0.65, 0.55, -0.52]);
+
+function drawMesh(prog, mesh, modelView, proj, opts={}) {
+  gl.bindVertexArray(mesh.vao);
+  const u = prog.u;
+  if (u.uModelView) gl.uniformMatrix4fv(u.uModelView, false, modelView);
+  if (u.uProj) gl.uniformMatrix4fv(u.uProj, false, proj);
+  if (u.uTint) gl.uniform3fv(u.uTint, opts.tint || [1,1,1]);
+  if (u.uEmissiveBoost != null) gl.uniform1f(u.uEmissiveBoost, opts.emissive || 0);
+  if (u.uUseTex != null) gl.uniform1f(u.uUseTex, opts.useTex !== undefined ? opts.useTex : 1);
+  gl.drawElements(gl.TRIANGLES, mesh.count, mesh.type, 0);
+}
+
+function updateMFDTexture(env) {
+  const ctx = TEX.mfdCtx, s = STATE.ship, cam = getCameraState();
+  ctx.fillStyle = '#040b14'; ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = 'rgba(62,243,255,0.45)'; ctx.lineWidth = 2; ctx.strokeRect(3, 3, 506, 250);
+
+  // LEFT: Power Triangle & Subsystem Health
+  ctx.fillStyle = '#3ef3ff'; ctx.font = 'bold 13px monospace'; ctx.fillText('POWER / SYS', 14, 22);
+  const cx = 74, cy = 88, r = 42;
+  const pts = [[cx, cy-r], [cx-r*0.86, cy+r*0.5], [cx+r*0.86, cy+r*0.5]];
+  ctx.beginPath(); ctx.moveTo(...pts[0]); ctx.lineTo(...pts[1]); ctx.lineTo(...pts[2]); ctx.closePath(); ctx.stroke();
+  ctx.fillStyle = '#ffaa33'; ctx.font = '11px monospace';
+  ctx.fillText(`W${(s.power[0]*100)|0}`, cx-12, cy-r-4);
+  ctx.fillText(`T${(s.power[1]*100)|0}`, 14, cy+r+14);
+  ctx.fillText(`S${(s.power[2]*100)|0}`, cx+22, cy+r+14);
+  const px = pts[0][0]*s.power[0] + pts[1][0]*s.power[1] + pts[2][0]*s.power[2];
+  const py = pts[0][1]*s.power[0] + pts[1][1]*s.power[1] + pts[2][1]*s.power[2];
+  ctx.fillStyle = '#42ff9e'; ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI*2); ctx.fill();
+
+  // Subsystem status bars
+  [['PWR', s.subsystems.power], ['SHD', s.subsystems.shield], ['QTD', s.subsystems.qt]].forEach(([l,v], i) => {
+    const y = 166 + i * 26;
+    ctx.fillStyle = '#9ec6d8'; ctx.fillText(l, 12, y);
+    ctx.fillStyle = '#102235'; ctx.fillRect(42, y-9, 96, 10);
+    ctx.fillStyle = v > 60 ? '#42ff9e' : (v > 35 ? '#ffaa33' : '#ff3b5c');
+    ctx.fillRect(42, y-9, 0.96 * v, 10);
+  });
+
+  // CENTER: 3D Isometric Radar Sphere + Directional Shield Ring
+  const rx = 256, ry = 132, rr = 76;
+  ctx.fillStyle = '#3ef3ff'; ctx.font = 'bold 13px monospace'; ctx.fillText('3D RADAR SPHERE', 194, 22);
+  ctx.strokeStyle = 'rgba(62,243,255,0.28)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.ellipse(rx, ry, rr, rr*0.44, 0, 0, Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(rx, ry, rr*0.5, rr*0.22, 0, 0, Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(rx, ry, rr, 0, Math.PI*2); ctx.stroke();
+
+  // Shield Quadrant Ring outside Radar Sphere
+  const dirs = [[-Math.PI*0.75,-Math.PI*0.25], [Math.PI*0.25,Math.PI*0.75], [Math.PI*0.75,Math.PI*1.25], [-Math.PI*0.25,Math.PI*0.25]];
+  dirs.forEach(([a0,a1], i) => {
+    const pct = s.shields[i] / s.maxShield;
+    ctx.strokeStyle = pct > 0.4 ? `rgba(62,243,255,${0.3+pct*0.7})` : `rgba(255,60,90,0.9)`;
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(rx, ry, rr+11, a0+0.08, a1-0.08); ctx.stroke();
+  });
+
+  // Radar Blips (Enemies, Mineable Asteroids, Beacons)
+  const invQ = Q.conj(cam.quat), range = 4500;
+  const plotBlip = (wPos, col, sz) => {
+    const lv = Q.rotVec(V3.sub(wPos, cam.pos), invQ);
+    const d = V3.len(lv);
+    if (d > range) return;
+    const bx = rx + (lv[0]/range) * rr;
+    const bz = ry + (lv[2]/range) * (rr * 0.44);
+    const by = bz - (lv[1]/range) * (rr * 0.55);
+    ctx.strokeStyle = col; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(bx, bz); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.fillStyle = col; ctx.fillRect(bx-sz*0.5, by-sz*0.5, sz, sz);
+  };
+  STATE.asteroids.forEach(a => { if (a.mineable) plotBlip(a.pos, '#3ef3ff', 3); });
+  STATE.enemies.forEach(e => plotBlip(e.pos, '#ff3b5c', 5));
+  STATE.missiles.forEach(m => plotBlip(m.pos, '#ffaa33', 4));
+
+  // Hull % at Radar Center
+  ctx.fillStyle = s.hull > 40 ? '#42ff9e' : '#ff3b5c';
+  ctx.font = 'bold 14px monospace'; ctx.fillText(`${s.hull|0}%`, rx-14, ry+5);
+
+  // RIGHT: Capacitors, Thermal & Mining
+  const mTemp = s.miningAst ? s.miningAst.temp : 0;
+  const bars = [
+    ['WEP CAP', (s.wepCap)|0, '#3ef3ff'],
+    ['BOOST',   (s.boostCap)|0, '#ffaa33'],
+    ['THERMAL', (s.heat)|0, s.heat > 75 ? '#ff3b5c' : '#42ff9e'],
+    ['ORE TMP', (mTemp)|0, (mTemp>=38 && mTemp<=88) ? '#42ff9e' : (mTemp>88 ? '#ff3b5c' : '#ffaa33')]
+  ];
+  ctx.font = '12px monospace';
+  bars.forEach(([lbl, v, c], idx) => {
+    const y = 44 + idx * 50;
+    ctx.fillStyle = '#9ec6d8'; ctx.fillText(`${lbl} ${v}%`, 368, y);
+    ctx.fillStyle = '#102235'; ctx.fillRect(368, y+6, 128, 12);
+    ctx.fillStyle = c; ctx.fillRect(368, y+6, 1.28 * clamp(v,0,100), 12);
+  });
+
+  gl.bindTexture(gl.TEXTURE_2D, TEX.mfdTex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, TEX.mfdCv);
+}
+
+function getCameraState() {
+  const s = STATE.ship;
+  if (STATE.mode === 'FLIGHT') {
+    if (STATE.cameraView === 'CHASE') return { pos: STATE.chasePos, quat: STATE.chaseQuat };
+    return { pos: s.pos, quat: s.quat };
+  }
+  if (STATE.mode === 'EVA') return { pos: STATE.eva.pos, quat: STATE.eva.quat };
+  const iv = STATE.interior;
+  const localRot = Q.mul(Q.axisAngle([0,1,0], iv.yaw), Q.axisAngle([1,0,0], iv.pitch));
+  return {
+    pos: V3.add(s.pos, Q.rotVec([iv.pos[0], iv.pos[1]-0.9, iv.pos[2]-1.5], s.quat)),
+    quat: Q.norm(Q.mul(s.quat, localRot))
+  };
+}
+
+function renderScene(env) {
+  const cam = getCameraState(), s = STATE.ship;
+  const aspect = FBO.w / FBO.h, fov = (70 + (s.qtActive ? 22 : 0)) * D2R;
+  const worldProj = M4.persp(fov, aspect, 0.35, FAR_PLANE);
+  const viewRot = Q.toMat4(Q.conj(cam.quat));
+  const makeRelMV = (wPos, rotQ=Q.ident(), sx=1, sy=1, sz=1) =>
+    M4.mul(viewRot, Q.toMat4(rotQ, wPos[0]-cam.pos[0], wPos[1]-cam.pos[1], wPos[2]-cam.pos[2], sx, sy, sz));
+
+  // --- PASS 1: SCENE FBO ---
+  gl.bindFramebuffer(gl.FRAMEBUFFER, FBO.scene.fb);
+  gl.viewport(0, 0, FBO.w, FBO.h);
+  gl.clearColor(0,0,0,1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  // 1A. Skybox
+  gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+  gl.useProgram(PROGS.sky.p);
+  gl.uniformMatrix4fv(PROGS.sky.u.uInvViewProj, false, invertMat4(M4.mul(worldProj, viewRot)));
+  gl.uniform3fv(PROGS.sky.u.uSunDir, SUN_DIR);
+  gl.uniform3fv(PROGS.sky.u.uAtmoCol, env.atmoCol);
+  gl.uniform1f(PROGS.sky.u.uAtmoMix, env.atmoMix);
+  gl.uniform1f(PROGS.sky.u.uTime, STATE.time);
+  gl.bindVertexArray(EMPTY_VAO); gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // 1B. World Geometry (Log-Depth View-Space PBR)
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+  gl.useProgram(PROGS.world.p);
+  const wu = PROGS.world.u;
+  const viewSunDir = V3.norm(transformPoint(viewRot, SUN_DIR));
+  gl.uniform1f(wu.uFcoef, FCOEF);
+  gl.uniform3fv(wu.uSunDir, viewSunDir);
+  gl.uniform3fv(wu.uAtmoCol, env.atmoCol);
+  gl.uniform1f(wu.uAtmoMix, env.atmoMix);
+
+  if (STATE.bolts.length > 0) {
+    const b0 = STATE.bolts[STATE.bolts.length-1];
+    const vp0 = transformPoint(viewRot, V3.sub(b0.pos, cam.pos));
+    gl.uniform4f(wu.uPtLight0, vp0[0], vp0[1], vp0[2], 3200.0);
+    gl.uniform3fv(wu.uPtColor0, b0.col.slice(0,3));
+  } else gl.uniform4f(wu.uPtLight0, 0,0,0,0);
+  if (STATE.particles.length > 0) {
+    const vp1 = transformPoint(viewRot, V3.sub(STATE.particles[0].pos, cam.pos));
+    gl.uniform4f(wu.uPtLight1, vp1[0], vp1[1], vp1[2], 5500.0);
+    gl.uniform3fv(wu.uPtColor1, [1.0, 0.55, 0.15]);
+  } else gl.uniform4f(wu.uPtLight1, 0,0,0,0);
+
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, TEX.hullNormal); gl.uniform1i(wu.uNormal, 1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, TEX.hullRough);  gl.uniform1i(wu.uRough, 2);
+
+  // Multi-Planet System
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TEX.planetTex); gl.uniform1i(wu.uAlbedo, 0);
+  STATE.planets.forEach((p, idx) => {
+    drawMesh(PROGS.world, MESHES.planets[idx], makeRelMV(p.center), worldProj, { useTex: p.gasGiant ? 0.25 : 0.72 });
+  });
+
+  // Stations & Outposts
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TEX.hullAlbedo);
+  const stQuat = Q.axisAngle([0,1,0], STATE.time * 0.03);
+  drawMesh(PROGS.world, MESHES.station, makeRelMV(STATE.stationPos, stQuat), worldProj);
+  drawMesh(PROGS.world, MESHES.station, makeRelMV(STATE.ringStationPos, stQuat), worldProj);
+  STATE.outposts.forEach(o => drawMesh(PROGS.world, MESHES[o.meshKey], makeRelMV(o.pos), worldProj));
+
+  // Asteroids & Enemies
+  STATE.asteroids.forEach(a => {
+    if (V3.dist(a.pos, cam.pos) > 25000) return;
+    const aq = Q.axisAngle(V3.norm([1,0.6,0.2]), a.rot[0] + STATE.time * 0.02);
+    const heatTint = a.temp > 5 ? [1, 1 - a.temp*0.005, 1 - a.temp*0.008] : [1,1,1];
+    drawMesh(PROGS.world, MESHES.asteroids[a.meshIdx], makeRelMV(a.pos, aq, a.scale, a.scale, a.scale), worldProj, { useTex:0.35, tint:heatTint });
+  });
+  STATE.enemies.forEach(e => {
+    if (V3.dist(e.pos, cam.pos) > 25000) return;
+    drawMesh(PROGS.world, MESHES.pirateShip, makeRelMV(e.pos, e.quat), worldProj);
+  });
+
+  // Player Ship Exterior (visible in CHASE camera or EVA mode!)
+  if (STATE.mode === 'EVA' || (STATE.mode === 'FLIGHT' && STATE.cameraView === 'CHASE')) {
+    drawMesh(PROGS.world, MESHES.ships[s.classId], makeRelMV(s.pos, s.quat), worldProj);
+  }
+
+  // 1C. Blended Atmosphere Shells, Aurelia Rings & Volumetric Plumes / FX
+  gl.enable(gl.BLEND); gl.depthMask(false);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+  // Aurelia Planetary Rings
+  gl.useProgram(PROGS.ring.p);
+  const ringP = STATE.planets[1];
+  const rTilt = Q.axisAngle(V3.norm([0.2, 0.0, 0.98]), 0.34);
+  const pViewPos = transformPoint(viewRot, V3.sub(ringP.center, cam.pos));
+  gl.uniform1f(PROGS.ring.u.uFcoef, FCOEF);
+  gl.uniform3fv(PROGS.ring.u.uSunDir, viewSunDir);
+  gl.uniform3fv(PROGS.ring.u.uPlanetViewPos, pViewPos);
+  gl.uniform1f(PROGS.ring.u.uPlanetRadius, ringP.radius);
+  drawMesh(PROGS.ring, MESHES.aureliaRing, makeRelMV(ringP.center, rTilt), worldProj);
+
+  // Atmosphere Shells
+  gl.useProgram(PROGS.atmo.p);
+  gl.uniform1f(PROGS.atmo.u.uFcoef, FCOEF);
+  gl.uniform3fv(PROGS.atmo.u.uSunDir, viewSunDir);
+  gl.cullFace(gl.FRONT);
+  STATE.planets.forEach(p => {
+    gl.uniform3fv(PROGS.atmo.u.uAtmoCol, p.atmoCol);
+    drawMesh(PROGS.atmo, MESHES.atmo, makeRelMV(p.center, Q.ident(), p.atmoRadius, p.atmoRadius, p.atmoRadius), worldProj);
+  });
+  gl.cullFace(gl.BACK);
+
+  // Additive Volumetric Plumes, Marshalling Lights, Mining/Repair Beams, Bolts, Explosions
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  gl.useProgram(PROGS.fx.p);
+  gl.uniform1f(PROGS.fx.u.uFcoef, FCOEF);
+  gl.uniform1f(PROGS.fx.u.uTime, STATE.time);
+  gl.uniformMatrix4fv(PROGS.fx.u.uProj, false, worldProj);
+
+  // Volumetric Plumes (mode = 1)
+  gl.uniform1f(PROGS.fx.u.uMode, 1.0);
+  const drawPlume = (pos, q, len, rad, col) => {
+    gl.uniformMatrix4fv(PROGS.fx.u.uModelView, false, makeRelMV(pos, q, rad, rad, len));
+    gl.uniform4fv(PROGS.fx.u.uColor, col);
+    gl.bindVertexArray(MESHES.plume.vao);
+    gl.drawElements(gl.TRIANGLES, MESHES.plume.count, MESHES.plume.type, 0);
+  };
+  STATE.enemies.forEach(e => {
+    if (V3.dist(e.pos, cam.pos) > 8000) return;
+    const pPos = V3.add(e.pos, Q.rotVec([0,0,4.0], e.quat));
+    drawPlume(pPos, e.quat, 5.5, 0.72, [1.0, 0.42, 0.16, 0.85]);
+  });
+  if ((STATE.mode === 'EVA' || (STATE.mode === 'FLIGHT' && STATE.cameraView === 'CHASE')) && s.thrustVis > 0.04) {
+    const pLen = (2.8 + s.thrustVis * 6.5) * (s.boostVis ? 1.8 : 1.0);
+    const pCol = s.boostVis ? [0.25, 0.92, 1.0, 0.95] : [0.35, 0.72, 1.0, 0.75];
+    const offsets = s.classId === 'arrowhead' ? [[0,0,4.0]] : (s.classId === 'bulwark' ? [[-3.6,0,5.5],[3.6,0,5.5]] : [[-1.95,0.2,5.1],[1.95,0.2,5.1]]);
+    offsets.forEach(off => drawPlume(V3.add(s.pos, Q.rotVec(off, s.quat)), s.quat, pLen, s.boostVis?0.85:0.6, pCol));
+  }
+
+  // Solid Additive FX (mode = 0)
+  gl.uniform1f(PROGS.fx.u.uMode, 0.0);
+
+  // Landing Pad Marshalling Lights (Approach Chevrons + Pad Perimeter Strobes)
+  const padOk = s.gearDown && V3.len(s.vel) < 25;
+  STATE.outposts.forEach(o => {
+    if (V3.dist(o.pos, cam.pos) > 7500) return;
+    for (let i = 0; i < 6; i++) {
+      const pulse = smoothstep(0.35, 1.0, Math.sin(STATE.time * 6.5 - i * 0.9));
+      const c = padOk ? [0.2*pulse, 1.0*pulse, 0.5*pulse, 0.9] : [1.0*pulse, 0.65*pulse, 0.15*pulse, 0.9];
+      [-37, 37].forEach(side => {
+        const lp = [o.pos[0]+side, o.pos[1]+2.2, o.pos[2] - 32 + i*12.8];
+        gl.uniformMatrix4fv(PROGS.fx.u.uModelView, false, makeRelMV(lp, Q.ident(), 1.2, 0.6, 1.8));
+        gl.uniform4fv(PROGS.fx.u.uColor, c);
+        gl.bindVertexArray(MESHES.box.vao);
+        gl.drawElements(gl.TRIANGLES, MESHES.box.count, MESHES.box.type, 0);
+      });
+    }
+  });
+
+  // Mining Beam
+  if (s.miningHit) {
+    const origin = V3.add(s.pos, Q.rotVec([0,-0.6,-2.5], s.quat));
+    const mid = V3.scale(V3.add(origin, s.miningHit), 0.5);
+    const len = V3.dist(origin, s.miningHit);
+    const q = lookDirQuat(V3.norm(V3.sub(s.miningHit, origin)));
+    gl.uniformMatrix4fv(PROGS.fx.u.uModelView, false, makeRelMV(mid, q, 0.24, 0.24, len));
+    gl.uniform4f(PROGS.fx.u.uColor, 1.0, 0.68, 0.18, 0.92);
+    gl.bindVertexArray(MESHES.box.vao); gl.drawElements(gl.TRIANGLES, MESHES.box.count, MESHES.box.type, 0);
+  }
+
+  STATE.bolts.forEach(b => {
+    gl.uniformMatrix4fv(PROGS.fx.u.uModelView, false, makeRelMV(b.pos, lookDirQuat(b.dir), 0.25, 0.25, 6.5));
+    gl.uniform4fv(PROGS.fx.u.uColor, b.col);
+    gl.bindVertexArray(MESHES.box.vao); gl.drawElements(gl.TRIANGLES, MESHES.box.count, MESHES.box.type, 0);
+  });
+  STATE.missiles.forEach(m => {
+    gl.uniformMatrix4fv(PROGS.fx.u.uModelView, false, makeRelMV(m.pos, lookDirQuat(V3.norm(m.vel)), 0.5, 0.5, 4.5));
+    gl.uniform4f(PROGS.fx.u.uColor, 1.0, 0.72, 0.25, 1.0);
+    gl.bindVertexArray(MESHES.box.vao); gl.drawElements(gl.TRIANGLES, MESHES.box.count, MESHES.box.type, 0);
+  });
+  STATE.particles.forEach(p => {
+    const sc = p.scale * (p.life / p.maxLife);
+    gl.uniformMatrix4fv(PROGS.fx.u.uModelView, false, makeRelMV(p.pos, Q.ident(), sc, sc, sc));
+    gl.uniform4f(PROGS.fx.u.uColor, p.col[0], p.col[1], p.col[2], p.life/p.maxLife);
+    gl.bindVertexArray(MESHES.sphere.vao); gl.drawElements(gl.TRIANGLES, MESHES.sphere.count, MESHES.sphere.type, 0);
+  });
+  if (STATE.mode === 'EVA' && STATE.eva.repairing && STATE.eva.beamEnd) {
+    const mid = V3.scale(V3.add(STATE.eva.pos, STATE.eva.beamEnd), 0.5), len = V3.dist(STATE.eva.pos, STATE.eva.beamEnd);
+    gl.uniformMatrix4fv(PROGS.fx.u.uModelView, false, makeRelMV(mid, lookDirQuat(V3.norm(V3.sub(STATE.eva.beamEnd, STATE.eva.pos))), 0.14, 0.14, len));
+    gl.uniform4f(PROGS.fx.u.uColor, 0.2, 1.0, 0.9, 0.95);
+    gl.bindVertexArray(MESHES.box.vao); gl.drawElements(gl.TRIANGLES, MESHES.box.count, MESHES.box.type, 0);
+  }
+  gl.disable(gl.BLEND); gl.depthMask(true);
+
+  // --- PASS 2: COCKPIT / INTERIOR LOCAL PASS ---
+  if ((STATE.mode === 'FLIGHT' && STATE.cameraView === 'COCKPIT') || STATE.mode === 'INTERIOR') {
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const cpProj = M4.persp(fov, aspect, 0.04, 60.0);
+    gl.useProgram(PROGS.cockpit.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TEX.hullAlbedo);
+    gl.uniform1i(PROGS.cockpit.u.uAlbedo, 0);
+    gl.uniform1f(PROGS.cockpit.u.uUseOverride, 0.0);
+
+    if (STATE.mode === 'FLIGHT') {
+      updateMFDTexture(env);
+      const shake = env.entryHeat * 0.008;
+      const headLag = Q.toMat4(Q.ident(),
+        clamp(-s.angVel[1]*0.04, -0.04, 0.04) + (Math.random()-0.5)*shake,
+        clamp(s.angVel[0]*0.04, -0.04, 0.04) + (Math.random()-0.5)*shake, 0);
+      gl.uniform1f(PROGS.cockpit.u.uIsEmissiveTex, 0.0);
+      drawMesh(PROGS.cockpit, MESHES.cockpit, headLag, cpProj);
+      gl.bindTexture(gl.TEXTURE_2D, TEX.mfdTex);
+      gl.uniform1f(PROGS.cockpit.u.uIsEmissiveTex, 1.0);
+      drawMesh(PROGS.cockpit, MESHES.mfd, headLag, cpProj);
+
+      // Canopy Glass Atmospheric Entry Plasma & Rain Overlay
+      if (env.entryHeat > 0.02 || env.weatherMix > 0.02) {
+        gl.enable(gl.BLEND); gl.depthMask(false); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(PROGS.glass.p);
+        gl.uniform1f(PROGS.glass.u.uEntryHeat, env.entryHeat);
+        gl.uniform1f(PROGS.glass.u.uWeather, env.weatherMix);
+        gl.uniform1f(PROGS.glass.u.uTime, STATE.time);
+        drawMesh(PROGS.glass, MESHES.glass, headLag, cpProj);
+        gl.disable(gl.BLEND); gl.depthMask(true);
+      }
+    } else {
+      const iv = STATE.interior;
+      const ivRot = Q.mul(Q.axisAngle([1,0,0], -iv.pitch), Q.axisAngle([0,1,0], -iv.yaw));
+      const ivMV = M4.mul(Q.toMat4(ivRot), Q.toMat4(Q.ident(), -iv.pos[0], -iv.pos[1], -iv.pos[2]));
+      gl.uniform1f(PROGS.cockpit.u.uIsEmissiveTex, 0.0);
+      drawMesh(PROGS.cockpit, MESHES.interior, ivMV, cpProj);
+
+      // Physicalized Subsystem Cores with Health Color
+      gl.uniform1f(PROGS.cockpit.u.uUseOverride, 1.0);
+      [['power', [-1.02,1.0,1.5]], ['shield', [1.02,1.0,3.6]], ['qt', [-1.02,1.0,3.6]]].forEach(([k, p]) => {
+        const hp = s.subsystems[k];
+        const col = hp > 65 ? [0.22,0.92,1.0] : (hp > 35 ? [1.0,0.65,0.15] : [1.0,0.18,0.22]);
+        gl.uniform3fv(PROGS.cockpit.u.uOverrideTint, col);
+        drawMesh(PROGS.cockpit, MESHES.box, M4.mul(ivMV, Q.toMat4(Q.ident(), p[0], p[1], p[2], 0.34, 1.0, 0.34)), cpProj);
+      });
+      gl.uniform1f(PROGS.cockpit.u.uUseOverride, 0.0);
+
+      // Cargo Grid (supports up to 36 SCU crates)
+      const count = totalCargo();
+      for (let c = 0; c < count; c++) {
+        const layer = (c / 12)|0, rem = c % 12, row = (rem / 4)|0, col = rem % 4;
+        const bx = 0.55 + row * 0.32, by = 0.28 + layer * 0.32, bz = 1.25 + col * 0.42;
+        drawMesh(PROGS.cockpit, MESHES.box, M4.mul(ivMV, Q.toMat4(Q.ident(), bx, by, bz, 0.28, 0.28, 0.34)), cpProj);
+      }
+
+      // Handheld Multi-Tool Repair Arc in Interior
+      if (iv.repairingSub && iv.beamEnd) {
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.uniform1f(PROGS.cockpit.u.uUseOverride, 1.0);
+        gl.uniform3fv(PROGS.cockpit.u.uOverrideTint, [0.2, 1.0, 0.9]);
+        const hand = [iv.pos[0]+0.15, iv.pos[1]-0.15, iv.pos[2]];
+        const mid = V3.scale(V3.add(hand, iv.beamEnd), 0.5), len = V3.dist(hand, iv.beamEnd);
+        const bmMV = M4.mul(ivMV, Q.toMat4(lookDirQuat(V3.norm(V3.sub(iv.beamEnd, hand))), mid[0], mid[1], mid[2], 0.04, 0.04, len));
+        drawMesh(PROGS.cockpit, MESHES.box, bmMV, cpProj);
+        gl.disable(gl.BLEND);
+      }
+    }
+  }
+
+  // --- PASS 3: BLOOM & COMPOSITE ---
+  gl.disable(gl.DEPTH_TEST);
+  const bw = Math.max(2, FBO.w >> 1), bh = Math.max(2, FBO.h >> 1);
+  gl.bindVertexArray(EMPTY_VAO); gl.useProgram(PROGS.bloom.p);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, FBO.b1.fb); gl.viewport(0, 0, bw, bh);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, FBO.scene.tex);
+  gl.uniform1i(PROGS.bloom.u.uTex, 0); gl.uniform1f(PROGS.bloom.u.uExtract, 1.0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, FBO.b2.fb); gl.bindTexture(gl.TEXTURE_2D, FBO.b1.tex);
+  gl.uniform1f(PROGS.bloom.u.uExtract, 0.0); gl.uniform2f(PROGS.bloom.u.uDir, 1.5, 0.0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, FBO.b1.fb); gl.bindTexture(gl.TEXTURE_2D, FBO.b2.tex);
+  gl.uniform2f(PROGS.bloom.u.uDir, 0.0, 1.5); gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, FBO.w, FBO.h);
+  gl.useProgram(PROGS.comp.p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, FBO.scene.tex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, FBO.b1.tex);
+  gl.uniform1i(PROGS.comp.u.uScene, 0); gl.uniform1i(PROGS.comp.u.uBloom, 1);
+  gl.uniform1f(PROGS.comp.u.uQT, s.qtActive ? 1.0 : s.qtSpool * 0.35);
+  gl.uniform1f(PROGS.comp.u.uTime, STATE.time);
+  gl.uniform1f(PROGS.comp.u.uDmgFlash, STATE.damageFlash);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+function transformPoint(m, p) {
+  return [m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12], m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13], m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]];
+}
+function lookDirQuat(dir) {
+  const f = V3.norm(dir), dot = clamp(V3.dot([0,0,-1], f), -1, 1);
+  if (dot > 0.9999) return Q.ident();
+  if (dot < -0.9999) return Q.axisAngle([0,1,0], Math.PI);
+  return Q.axisAngle(V3.norm(V3.cross([0,0,-1], f)), Math.acos(dot));
+}
+function invertMat4(m) {
+  const inv = new Float32Array(16);
+  inv[0] = m[5]*m[10]*m[15]-m[5]*m[11]*m[14]-m[9]*m[6]*m[15]+m[9]*m[7]*m[14]+m[13]*m[6]*m[11]-m[13]*m[7]*m[10];
+  inv[4] = -m[4]*m[10]*m[15]+m[4]*m[11]*m[14]+m[8]*m[6]*m[15]-m[8]*m[7]*m[14]-m[12]*m[6]*m[11]+m[12]*m[7]*m[10];
+  inv[8] = m[4]*m[9]*m[15]-m[4]*m[11]*m[13]-m[8]*m[5]*m[15]+m[8]*m[7]*m[13]+m[12]*m[5]*m[11]-m[12]*m[7]*m[9];
+  inv[12] = -m[4]*m[9]*m[14]+m[4]*m[10]*m[13]+m[8]*m[5]*m[14]-m[8]*m[6]*m[13]-m[12]*m[5]*m[10]+m[12]*m[6]*m[9];
+  inv[1] = -m[1]*m[10]*m[15]+m[1]*m[11]*m[14]+m[9]*m[2]*m[15]-m[9]*m[3]*m[14]-m[13]*m[2]*m[11]+m[13]*m[3]*m[10];
+  inv[5] = m[0]*m[10]*m[15]-m[0]*m[11]*m[14]-m[8]*m[2]*m[15]+m[8]*m[3]*m[14]+m[12]*m[2]*m[11]-m[12]*m[3]*m[10];
+  inv[9] = -m[0]*m[9]*m[15]+m[0]*m[11]*m[13]+m[8]*m[1]*m[15]-m[8]*m[3]*m[13]-m[12]*m[1]*m[11]+m[12]*m[3]*m[9];
+  inv[13] = m[0]*m[9]*m[14]-m[0]*m[10]*m[13]-m[8]*m[1]*m[14]+m[8]*m[2]*m[13]+m[12]*m[1]*m[10]-m[12]*m[2]*m[9];
+  inv[2] = m[1]*m[6]*m[15]-m[1]*m[7]*m[14]-m[5]*m[2]*m[15]+m[5]*m[3]*m[14]+m[13]*m[2]*m[7]-m[13]*m[3]*m[6];
+  inv[6] = -m[0]*m[6]*m[15]+m[0]*m[7]*m[14]+m[4]*m[2]*m[15]-m[4]*m[3]*m[14]-m[12]*m[2]*m[7]+m[12]*m[3]*m[6];
+  inv[10] = m[0]*m[5]*m[15]-m[0]*m[7]*m[13]-m[4]*m[1]*m[15]+m[4]*m[3]*m[13]+m[12]*m[1]*m[7]-m[12]*m[3]*m[5];
+  inv[14] = -m[0]*m[5]*m[14]+m[0]*m[6]*m[13]+m[4]*m[1]*m[14]-m[4]*m[2]*m[13]-m[12]*m[1]*m[6]+m[12]*m[2]*m[5];
+  inv[3] = -m[1]*m[6]*m[11]+m[1]*m[7]*m[10]+m[5]*m[2]*m[11]-m[5]*m[3]*m[10]-m[9]*m[2]*m[7]+m[9]*m[3]*m[6];
+  inv[7] = m[0]*m[6]*m[11]-m[0]*m[7]*m[10]-m[4]*m[2]*m[11]+m[4]*m[3]*m[10]+m[8]*m[2]*m[7]-m[8]*m[3]*m[6];
+  inv[11] = -m[0]*m[5]*m[11]+m[0]*m[7]*m[9]+m[4]*m[1]*m[11]-m[4]*m[3]*m[9]-m[8]*m[1]*m[7]+m[8]*m[3]*m[5];
+  inv[15] = m[0]*m[5]*m[10]-m[0]*m[6]*m[9]-m[4]*m[1]*m[10]+m[4]*m[2]*m[9]+m[8]*m[1]*m[6]-m[8]*m[2]*m[5];
+  const det = 1.0 / ((m[0]*inv[0] + m[1]*inv[4] + m[2]*inv[8] + m[3]*inv[12]) || 1);
+  for (let i = 0; i < 16; i++) inv[i] *= det;
+  return inv;
+}
+
+// ============================================================================
+// 11. DIEGETIC CANOPY AR HUD, DIRECTIONAL HIT ARCS & TELEMETRY
+// ============================================================================
+function projectPoint(worldPos, cam, fov, w, h) {
+  const lv = Q.rotVec(V3.sub(worldPos, cam.pos), Q.conj(cam.quat));
+  if (lv[2] >= -0.2) return null;
+  const f = 1.0 / Math.tan(fov * 0.5);
+  return [((lv[0]/-lv[2])*(f/(w/h))*0.5 + 0.5)*w, (-(lv[1]/-lv[2])*f*0.5 + 0.5)*h, -lv[2]];
+}
+
+function renderHUD(env) {
+  const w = hudCanvas.width, h = hudCanvas.height, ctx = hudCtx;
+  ctx.clearRect(0, 0, w, h);
+  const s = STATE.ship, cam = getCameraState(), fov = (70 + (s.qtActive ? 22 : 0)) * D2R;
+  const cap = shipSpecs().cargoCap;
+
+  document.getElementById('st-loc').textContent = STATE.nearDock
+    ? `${STATE.nearDock} TERMINAL ZONE`
+    : (env.alt < env.nearPl.atmoRadius - env.nearPl.radius ? `${env.nearPl.name} (${(env.alt/1000).toFixed(1)} km)` : 'DEEP SPACE');
+  document.getElementById('st-ship').textContent = SHIPS[s.classId].name;
+  document.getElementById('st-uec').textContent = `${STATE.uec.toLocaleString()} UEC`;
+  document.getElementById('st-cargo').textContent = `${totalCargo()} / ${cap} SCU`;
+  document.getElementById('st-mode').textContent = STATE.mode !== 'FLIGHT'
+    ? STATE.mode : `${s.qtActive ? 'QUANTUM' : (s.coupled ? 'COUPLED' : 'DECOUPLED')} / ${STATE.cameraView==='CHASE'?'3P':'1P'}`;
+  document.getElementById('st-origin').textContent = `${STATE.originRebases}`;
+  document.getElementById('st-contract').textContent = STATE.activeBounty.active
+    ? `BOUNTY ${STATE.activeBounty.kills}/${STATE.activeBounty.goal}` : 'FREE FLIGHT / TRADE';
+  document.getElementById('st-beacon').textContent = STATE.beacons[s.qtTargetIdx].name;
+  document.getElementById('st-wepmode').textContent = s.weaponMode === 'MINING' ? 'MINING LASER [V]' : 'COMBAT REPEATERS [V]';
+  document.getElementById('st-subs').textContent = `P:${s.subsystems.power|0} S:${s.subsystems.shield|0} Q:${s.subsystems.qt|0}`;
+  const avgShd = (s.shields.reduce((a,b)=>a+b,0)/(4*s.maxShield)*100)|0;
+  document.getElementById('st-hp').textContent = `${((s.hull/s.maxHull)*100)|0}% / ${avgShd}%`;
+
+  const pb = document.getElementById('prompt-banner');
+  let pMsg = '';
+  if (STATE.mode === 'FLIGHT') {
+    if (STATE.nearDock) pMsg = `[M] OPEN ${STATE.nearDock} TRADE, SHIPYARD & CONTRACT TERMINAL`;
+    else if (env.alt < 400 && !env.nearPl.gasGiant && !s.gearDown) pMsg = 'LOW ALTITUDE — PRESS [L] TO DEPLOY LANDING GEAR';
+    else if (s.miningAst) pMsg = `MINING ${COMMODITIES.find(c=>c.id===s.miningAst.oreType).name.toUpperCase()} — HOLD TEMP 38–88% (${s.miningAst.temp|0}%)`;
+  } else if (STATE.mode === 'INTERIOR') {
+    const ns = STATE.interior.nearestSub;
+    if (ns) pMsg = `[LMB] REPAIR ${ns.toUpperCase()} MODULE (${s.subsystems[ns]|0}%)${ns==='power'?'  |  [E] OVERCLOCK':''}`;
+    else if (STATE.interior.pos[2] > 3.1) pMsg = '[F] CYCLE AIRLOCK & EXIT TO ZERO-G EVA';
+    else pMsg = '[F] RETURN TO PILOT SEAT (WALK TO MODULES OR REAR AIRLOCK)';
+  } else if (STATE.mode === 'EVA') {
+    const dShip = V3.dist(STATE.eva.pos, s.pos);
+    pMsg = dShip < 24 ? '[LMB] MULTI-TOOL REPAIR BEAM  |  [F] BOARD SHIP' : `EVA (${dShip|0}m FROM SHIP) — [LMB] REPAIR (<28m)`;
+  }
+  pb.style.display = pMsg ? 'block' : 'none'; pb.textContent = pMsg;
+  if (!STATE.started) return;
+
+  const cx = w*0.5, cy = h*0.5;
+  ctx.strokeStyle = s.weaponMode === 'MINING' ? 'rgba(255,170,51,0.85)' : 'rgba(62,243,255,0.72)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(cx, cy, STATE.mode==='EVA'?8:14, 0, Math.PI*2);
+  ctx.moveTo(cx-22,cy); ctx.lineTo(cx-10,cy); ctx.moveTo(cx+10,cy); ctx.lineTo(cx+22,cy); ctx.stroke();
+
+  // Directional Damage Indicator Arcs
+  STATE.hitIndicators.forEach(hi => {
+    const a = hi.ang - Math.PI * 0.5;
+    ctx.strokeStyle = `rgba(255, 59, 92, ${clamp(hi.life, 0, 1)})`;
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(cx, cy, 62, a - 0.35, a + 0.35); ctx.stroke();
+  });
+
+  if (STATE.mode !== 'FLIGHT') return;
+
+  if (document.pointerLockElement !== glCanvas) {
+    const mx = cx + mouse.nx*110, my = cy + mouse.ny*110;
+    ctx.strokeStyle = 'rgba(255,170,51,0.55)'; ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(mx,my); ctx.stroke();
+    ctx.beginPath(); ctx.arc(mx, my, 4, 0, Math.PI*2); ctx.stroke();
+  }
+
+  const spd = V3.len(s.vel);
+  ctx.fillStyle = '#dff8ff'; ctx.font = 'bold 14px monospace';
+  ctx.fillText(`VEL ${spd|0} m/s`, cx - 220, cy + 5);
+  ctx.fillStyle = env.alt < 12000 ? '#ffaa33' : '#8fd9ee';
+  ctx.fillText(`ALT ${env.alt>9999 ? (env.alt/1000).toFixed(1)+'km' : (env.alt|0)+'m'}`, cx + 130, cy + 5);
+  if (s.gearDown) { ctx.fillStyle = '#42ff9e'; ctx.fillText('GEAR DOWN', cx + 130, cy + 24); }
+
+  if (spd > 3) {
+    const pro = projectPoint(V3.add(s.pos, V3.scale(V3.norm(s.vel), 500)), cam, fov, w, h);
+    if (pro) {
+      ctx.strokeStyle = '#42ff9e'; ctx.beginPath(); ctx.arc(pro[0], pro[1], 10, 0, Math.PI*2);
+      ctx.moveTo(pro[0]-15,pro[1]); ctx.lineTo(pro[0]-10,pro[1]); ctx.moveTo(pro[0]+10,pro[1]); ctx.lineTo(pro[0]+15,pro[1]);
+      ctx.moveTo(pro[0],pro[1]-15); ctx.lineTo(pro[0],pro[1]-10); ctx.stroke();
+    }
+    const ret = projectPoint(V3.sub(s.pos, V3.scale(V3.norm(s.vel), 500)), cam, fov, w, h);
+    if (ret) {
+      ctx.strokeStyle = '#ff3b5c'; ctx.beginPath(); ctx.arc(ret[0], ret[1], 9, 0, Math.PI*2);
+      ctx.moveTo(ret[0]-7,ret[1]-7); ctx.lineTo(ret[0]+7,ret[1]+7); ctx.moveTo(ret[0]+7,ret[1]-7); ctx.lineTo(ret[0]-7,ret[1]+7); ctx.stroke();
+    }
+  }
+
+  if (env.atmoMix > 0.05) {
+    const upPl = V3.norm(V3.sub(s.pos, env.nearPl.center));
+    const pitchRad = Math.asin(clamp(V3.dot(Q.rotVec([0,0,-1], s.quat), upPl), -1, 1));
+    const rollRad = Math.atan2(V3.dot(Q.rotVec([1,0,0], s.quat), upPl), V3.dot(Q.rotVec([0,1,0], s.quat), upPl));
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-rollRad);
+    ctx.strokeStyle = 'rgba(66,255,158,0.5)';
+    const py = (pitchRad / (35 * D2R)) * 120;
+    ctx.beginPath(); ctx.moveTo(-70,py); ctx.lineTo(-22,py); ctx.moveTo(22,py); ctx.lineTo(70,py); ctx.stroke();
+    ctx.restore();
+  }
+
+  STATE.beacons.forEach((b, idx) => {
+    const p = projectPoint(b.pos, cam, fov, w, h), sel = idx === s.qtTargetIdx;
+    if (!p) return;
+    const x = clamp(p[0], 30, w-30), y = clamp(p[1], 50, h-50);
+    ctx.strokeStyle = sel ? '#3ef3ff' : 'rgba(150,210,235,0.45)'; ctx.lineWidth = sel ? 2 : 1;
+    ctx.beginPath(); ctx.moveTo(x,y-10); ctx.lineTo(x+10,y); ctx.lineTo(x,y+10); ctx.lineTo(x-10,y); ctx.closePath(); ctx.stroke();
+    if (sel && s.qtSpool > 0) {
+      ctx.strokeStyle = '#ffaa33'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(x, y, 18, -Math.PI*0.5, -Math.PI*0.5 + s.qtSpool*Math.PI*2); ctx.stroke();
+    }
+    ctx.fillStyle = sel ? '#3ef3ff' : 'rgba(180,225,245,0.7)'; ctx.font = '11px monospace';
+    ctx.fillText(`${b.name} (${p[2]>999?(p[2]/1000).toFixed(1)+'km':(p[2]|0)+'m'})`, x + 14, y + 4);
+  });
+
+  // Mineable Asteroid Markers in Mining Mode
+  if (s.weaponMode === 'MINING') {
+    STATE.asteroids.forEach(a => {
+      if (!a.mineable || a.oreLeft <= 0) return;
+      const p = projectPoint(a.pos, cam, fov, w, h);
+      if (!p || p[2] > 1800) return;
+      ctx.strokeStyle = 'rgba(255,170,51,0.75)'; ctx.lineWidth = 1.2;
+      ctx.strokeRect(p[0]-10, p[1]-10, 20, 20);
+      ctx.fillStyle = '#ffaa33'; ctx.font = '10px monospace';
+      ctx.fillText(`${a.oreType.toUpperCase()} ${p[2]|0}m`, p[0]+13, p[1]+3);
+    });
+  }
+
+  STATE.enemies.forEach((e, idx) => {
+    const p = projectPoint(e.pos, cam, fov, w, h);
+    if (!p || p[2] > 12000) return;
+    const locked = idx === s.lockedId;
+    ctx.strokeStyle = locked ? '#ffaa33' : '#ff3b5c'; ctx.lineWidth = locked ? 2 : 1.2;
+    ctx.strokeRect(p[0]-14, p[1]-14, 28, 28);
+    ctx.fillStyle = '#ff6b81'; ctx.font = '11px monospace';
+    ctx.fillText(`${e.name} ${p[2]|0}m`, p[0]+18, p[1]-4);
+    if (locked) {
+      const lp = projectPoint(solveLead(s.pos, s.vel, e.pos, e.vel, 1400), cam, fov, w, h);
+      if (lp) {
+        ctx.strokeStyle = '#42ff9e'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(lp[0], lp[1], 8, 0, Math.PI*2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(lp[0], lp[1]); ctx.stroke();
+      }
+      if (s.lockTimer > 0.05) {
+        ctx.strokeStyle = s.lockTimer >= 0.8 ? '#42ff9e' : '#ffaa33';
+        ctx.beginPath(); ctx.arc(p[0], p[1], 22, 0, s.lockTimer*Math.PI*2); ctx.stroke();
+      }
+    }
+  });
+}
+
+// ============================================================================
+// 12. BOOT & MAIN LOOP
+// ============================================================================
+document.getElementById('btn-launch').onclick = () => {
+  SFX.init(); STATE.started = true;
+  document.getElementById('launch-bar').style.display = 'none';
+  glCanvas.requestPointerLock?.();
+  toast('FLIGHT SYSTEMS ONLINE — STARDRIFT MK-V', 'var(--cyan)');
+};
+
+let lastT = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastT) * 0.001);
+  lastT = now;
+  const env = stepPhysics(dt);
+  renderScene(env);
+  renderHUD(env);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
